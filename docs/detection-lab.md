@@ -117,6 +117,20 @@ the same stage but receives `EFAULT` because Full RELRO made that slot read-only
 If an outer access policy returns `EPERM` first, the test reports a skip because
 that policy masks the mapping-permission experiment.
 
+Apply the same permission comparison to an exit-time control-flow surface:
+
+```bash
+./fini_array_hijack/injector --spawn \
+  ./fini_array_hijack/victim-process/no_relro
+./fini_array_hijack/injector --spawn \
+  ./fini_array_hijack/victim-process/full_relro
+```
+
+The successful destination is a dedicated `.fini_array` entry. There is no
+immediate control-flow change: the redirected callback runs only when the
+victim exits normally. The Full RELRO build rejects the same pointer-sized
+write with `EFAULT` and later runs the original callback.
+
 The saved-return-address example has the same remote-write syscall but a
 different destination and trigger:
 
@@ -177,13 +191,18 @@ strace -f -e trace=ptrace,memfd_create,openat,wait4 \
   ./remote_memfd_dlopen/inject --mode memfd \
   --library ./remote_memfd_dlopen/demo_lib.so \
   --spawn ./remote_memfd_dlopen/victim-process/sample
+strace -f -e trace=ptrace,memfd_create,openat,close,wait4 \
+  ./remote_memfd_dlopen/inject --mode target-memfd \
+  --library ./remote_memfd_dlopen/demo_lib.so \
+  --spawn ./remote_memfd_dlopen/victim-process/sample
 ```
 
-Both cases have the same attach, patch, register-write, trap, restoration, and
-detach sequence. Memfd mode additionally creates an anonymous file before the
-child starts, opens `/proc/self/fd/<fd>` in the child, and leaves a mapping named
-`memfd:remote-dlopen-demo (deleted)`. Disk mode leaves the ordinary pathname in
-the mapping instead.
+All cases have an attach, patch, register-write, trap, restoration, and detach
+sequence. Inherited memfd mode creates an anonymous file before the child
+starts. Target-created mode executes `memfd_create` and `close` in the child
+through temporary syscall stubs, while the injector opens
+`/proc/<pid>/fd/<fd>` to populate it. Both memfd modes leave a mapping named
+`memfd:remote-dlopen-demo (deleted)`; disk mode leaves the ordinary pathname.
 
 ## Audit example
 
@@ -215,6 +234,7 @@ than ad hoc commands.
 | `process_vm_writev` | Source and target PIDs differ and the target is not an expected child/tool relationship | MPI/message-passing software, debuggers, compatibility layers |
 | GOT redirection | Remote write lands in a relocation slot and a later indirect call reaches an unusual executable address | Profilers, hot patching, compatibility and instrumentation tools |
 | saved return-address redirection | Remote write lands on a writable stack and a later `ret` reaches an unusual executable address | Debuggers, checkpoint/restore tools, specialized instrumentation |
+| `.fini_array` redirection | Remote write lands in a termination-function array and changed execution occurs during orderly exit | Test harnesses, instrumentation, unusual hot-patching systems |
 | `memfd` plus `dlopen` | Writes to a memfd followed by `/proc/self/fd` access and an executable memory-backed ELF mapping | JIT runtimes, sandboxing, package systems, temporary executable artifacts |
 | remote `dlopen` | ptrace activity followed by a new file-backed or memfd-backed shared-object mapping | Debuggers, live instrumentation, observability agents |
 | `LD_PRELOAD` | Loader variable plus an unusual early library mapping | Profilers, sanitizers, compatibility shims, test harnesses |
@@ -230,8 +250,10 @@ than ad hoc commands.
   cases in disposable environments.
 - Compare `got_partial` and `got_full`; verify the destination mapping
   permissions and record the successful redirect versus asserted `EFAULT`.
-- Compare both `remote_memfd_dlopen` modes and record the differences in file,
-  module-load, ptrace, and memory-map telemetry.
+- Compare the no-RELRO and Full RELRO `.fini_array` victims; record the delayed
+  exit trigger as well as the successful write versus asserted `EFAULT`.
+- Compare all three `remote_memfd_dlopen` modes and record the differences in
+  file, descriptor, module-load, ptrace, and memory-map telemetry.
 
 Do not automatically weaken Yama, SELinux, AppArmor, or container isolation in
 test scripts. A blocked lab is useful evidence, not a setup failure.

@@ -15,7 +15,7 @@ overstating what a mitigation protects.
 | `PR_SET_DUMPABLE=0` | Blocks ordinary attach | Restricts procfs memory access | Blocks ordinary remote access | None | None for self-load | Impacts diagnostics and core dumps |
 | Secure-execution mode | None | None | None | Strips or restricts variables such as `LD_PRELOAD` and `LD_AUDIT` | None for explicit self-load | Primarily applies to privileged execution transitions |
 | Static linking | None | None | None | Removes normal dynamic-loader interposition | Prevents loading into a fully static target unless it embeds loader support | Larger binaries and reduced runtime flexibility |
-| Full RELRO | Does not block arbitrary ptrace writes | Does not necessarily block procfs writes | Blocks writes that respect mapping permissions | None | None | Protects relocation tables, not all control-flow data |
+| Full RELRO | Does not block arbitrary ptrace writes | Does not necessarily block procfs writes | Blocks writes that respect mapping permissions | None | None | Protects designated relocated data, commonly including GOT and init/fini arrays, but not all control-flow data |
 | NX and W^X | Complicates direct code execution | Complicates direct code execution | Prevents execution from non-executable data pages | Loader maps executable segments normally | Loader maps executable ELF segments normally | Does not stop reuse of already-executable code |
 
 ## Detection remains necessary
@@ -43,9 +43,15 @@ kernel's procfs memory force policy.
 
 The remote memfd comparison composes controls from two columns. Ptrace policy
 governs the remote call, while seccomp or an LSM can separately affect memfd
-creation, `/proc/self/fd` access, and executable mappings. Its automated memfd
-is created by the parent before the controlled child starts, so a target-side
-`memfd_create` denial is not exercised by that lab.
+creation, procfs descriptor access, and executable mappings. Inherited mode
+creates the memfd in the parent before launch; target-created mode exercises
+`memfd_create` and `close` inside the stopped child and stages bytes through
+`/proc/<pid>/fd/<fd>`.
+
+The `.fini_array` pair extends the Full RELRO experiment beyond a GOT jump slot.
+The same `process_vm_writev` primitive succeeds against the no-RELRO entry and
+returns `EFAULT` against the Full RELRO entry, while normal process termination
+provides the delayed execution trigger.
 
 Thread-group tracing shows that ptrace authorization is checked per tracee and
 that reliable policy and telemetry must retain TIDs, not only process leaders.

@@ -16,7 +16,7 @@ victim-process/sample: victim-process/sample.c demo_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fno-pie -no-pie -o $@ $<
 
 test: all
-	@set -e; for mode in disk memfd; do \
+	@set -e; for mode in disk memfd target-memfd; do \
 		status=0; \
 		./inject --mode "$$mode" --library ./demo_lib.so \
 			--spawn ./victim-process/sample || status=$$?; \

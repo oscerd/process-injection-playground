@@ -28,8 +28,9 @@ process state and are intentionally architecture-specific.
 | [`process_hollowing`](process_hollowing/) | Exec-stopped child | `PTRACE_POKETEXT` at initial RIP | Replaced entry point | Related to T1055.008 | x86_64 entry-point stomping analogue |
 | [`proc_mem`](proc_mem/) | Running process | `/proc/<pid>/mem` | Data-only or `PTRACE_SETREGS` | [T1055.009](https://attack.mitre.org/techniques/T1055/009/) | Includes read-only mapping and non-dumpable cases |
 | [`process_vm_writev`](process_vm_writev/) | Running child | `process_vm_writev` | Marker, function pointer, GOT, or saved return address | [T1055](https://attack.mitre.org/techniques/T1055/) | Includes non-dumpable and Full RELRO denials |
+| [`fini_array_hijack`](fini_array_hijack/) | Running child | `process_vm_writev` into `.fini_array` | Normal process termination | [T1055](https://attack.mitre.org/techniques/T1055/) | Compares no RELRO with Full RELRO denial |
 | [`dlopen_inject`](dlopen_inject/) | Running process | ptrace memory writes | Remote `dlopen` call | T1055 / T1055.008 | x86_64, glibc, restores patched code |
-| [`remote_memfd_dlopen`](remote_memfd_dlopen/) | Running child | Ptrace call stub plus inherited `memfd` | Remote `dlopen` and constructor | T1055 / T1055.008 | Compares disk and memory-backed mappings |
+| [`remote_memfd_dlopen`](remote_memfd_dlopen/) | Running child | Ptrace call stubs plus disk or `memfd` staging | Remote `dlopen` and constructor | T1055 / T1055.008 | Includes inherited and target-created memfds |
 | [`ld_preload`](ld_preload/) | Process launch | Dynamic linker | Constructor and symbol interposition | [T1574.006](https://attack.mitre.org/techniques/T1574/006/) | Launch-time linker hijacking, not live injection |
 | [`ld_audit`](ld_audit/) | Process launch | Runtime-linker audit API | Original binding is preserved | Related to [T1574.006](https://attack.mitre.org/techniques/T1574/006/) | Loader instrumentation, not injection |
 | [`memfd_dlopen`](memfd_dlopen/) | Current process | `memfd_create` and `dlopen` | ELF constructor and exported function | [T1620](https://attack.mitre.org/techniques/T1620/) | Memory-backed staging, not remote injection |
@@ -62,9 +63,9 @@ The tests cover ptrace seize and detach, opt-in register writes, state
 restoration, multi-thread coordination, reversible VDSO modification,
 exec-time entry-point stomping, procfs read-only memory behavior, loader
 auditing, benign data and control-flow writes, a saved return-address redirect,
-Partial versus Full RELRO, asserted non-dumpable denials, and local and remote
-memory-backed shared-object loading. They normally need neither root nor a
-change to `kernel.yama.ptrace_scope`.
+Partial versus Full RELRO for GOT and `.fini_array` entries, asserted
+non-dumpable denials, and local and remote memory-backed shared-object loading.
+They normally need neither root nor a change to `kernel.yama.ptrace_scope`.
 
 Individual labs retain their own `Makefile` and README:
 
@@ -84,7 +85,7 @@ A Linux injection chain is easier to understand when separated into parts:
    `process_vm_writev`.
 3. **Execution trigger**: examples include changing registers, patching an
    instruction, replacing a stack return address, or changing a function
-   pointer.
+   pointer consumed during an indirect call or normal process termination.
 4. **Recovery**: reliable tooling restores registers and overwritten bytes and
    accounts for signals and multiple threads.
 

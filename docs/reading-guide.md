@@ -40,9 +40,10 @@ then compare these repository cases:
 | function-pointer victim | Yes | Control-flow data | Reuses an existing callback |
 | GOT victim | Yes | One ELF jump slot | Reuses an existing callback |
 | stack-return victim | Yes | One saved return address | Function epilogue executes an existing callback |
+| `.fini_array` victim | Yes | One ELF termination pointer | Normal exit executes an existing callback |
 | raw ptrace lab | Yes | Instruction bytes | Changes RIP |
 | `dlopen_inject` | Yes | Temporary call stub and path | Calls the target loader |
-| `remote_memfd_dlopen` | Yes | Temporary call stub, path, and stack | Calls the loader for a disk or memfd path |
+| `remote_memfd_dlopen` | Yes | Temporary syscall/call stub, path, and stack | Creates or reuses backing storage, then calls the loader |
 
 This vocabulary prevents a syscall alert, a memory write, and completed code
 execution from being treated as equivalent events.
@@ -67,11 +68,14 @@ Use these in order:
    for `LD_AUDIT` namespaces and callback contracts.
 5. [GNU C Library dynamic-linker hardening](https://sourceware.org/glibc/manual/latest/html_node/Dynamic-Linker-Hardening.html)
    for robustness trade-offs around late loading, interposition, and auditing.
+6. [GNU `ld` options](https://sourceware.org/binutils/docs/ld/Options.html) for
+   `-z relro`, `-z now`, and `-z norelro` in the paired ELF control-flow labs.
 
-Run `ld_preload`, `ld_audit`, `memfd_dlopen`, and `remote_memfd_dlopen` after
-reading this section. Record which examples change resolution, merely observe
-it, or explicitly ask the loader to add an object. For the remote comparison,
-also record which temporary state is restored and which library mapping remains.
+Run `ld_preload`, `ld_audit`, `memfd_dlopen`, `remote_memfd_dlopen`, and
+`fini_array_hijack` after reading this section. Record which examples change
+resolution, merely observe it, explicitly ask the loader to add an object, or
+change a callback consumed at exit. For the remote comparison, also record
+which temporary state is restored and which library mapping remains.
 
 ## 4. Compare implementation research
 

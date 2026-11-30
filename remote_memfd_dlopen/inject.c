@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/ptrace.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/user.h>
 #include <sys/wait.h>
@@ -25,6 +26,7 @@
 enum load_mode {
     LOAD_FROM_DISK,
     LOAD_FROM_MEMFD,
+    LOAD_FROM_TARGET_MEMFD,
 };
 
 static void terminate_child(pid_t child) {
@@ -87,18 +89,10 @@ static int wait_for_marker(int fd, unsigned char expected) {
                : -1;
 }
 
-static int copy_to_memfd(const char *source_path) {
+static int copy_path_to_fd(const char *source_path, int destination_fd) {
     int source_fd = open(source_path, O_RDONLY | O_CLOEXEC);
     if (source_fd < 0) {
         perror("open shared object");
-        return -1;
-    }
-
-    int memory_fd = memfd_create("remote-dlopen-demo", MFD_CLOEXEC);
-    if (memory_fd < 0) {
-        int saved_errno = errno;
-        close(source_fd);
-        errno = saved_errno;
         return -1;
     }
 
@@ -114,18 +108,28 @@ static int copy_to_memfd(const char *source_path) {
             }
             perror("read shared object");
             close(source_fd);
-            close(memory_fd);
             return -1;
         }
-        if (write_all(memory_fd, buffer, (size_t)bytes_read) != 0) {
-            perror("write memfd");
+        if (write_all(destination_fd, buffer, (size_t)bytes_read) != 0) {
+            perror("write staged file");
             close(source_fd);
-            close(memory_fd);
             return -1;
         }
     }
 
     close(source_fd);
+    return 0;
+}
+
+static int copy_to_memfd(const char *source_path) {
+    int memory_fd = memfd_create("remote-dlopen-demo", MFD_CLOEXEC);
+    if (memory_fd < 0) {
+        return -1;
+    }
+    if (copy_path_to_fd(source_path, memory_fd) != 0) {
+        close(memory_fd);
+        return -1;
+    }
     return memory_fd;
 }
 
@@ -327,6 +331,81 @@ static size_t build_dlopen_stub(unsigned char *stub, uint64_t path_address,
     return cursor;
 }
 
+static size_t build_memfd_create_stub(unsigned char *stub,
+                                      uint64_t name_address) {
+    size_t cursor = 0;
+
+    stub[cursor++] = 0xb8;
+    uint32_t syscall_number = SYS_memfd_create;
+    memcpy(stub + cursor, &syscall_number, sizeof(syscall_number));
+    cursor += sizeof(syscall_number);
+
+    stub[cursor++] = 0x48;
+    stub[cursor++] = 0xbf;
+    memcpy(stub + cursor, &name_address, sizeof(name_address));
+    cursor += sizeof(name_address);
+
+    stub[cursor++] = 0xbe;
+    uint32_t flags = MFD_CLOEXEC;
+    memcpy(stub + cursor, &flags, sizeof(flags));
+    cursor += sizeof(flags);
+
+    stub[cursor++] = 0x0f;
+    stub[cursor++] = 0x05;
+    stub[cursor++] = 0xcc;
+    return cursor;
+}
+
+static size_t build_close_stub(unsigned char *stub, int target_fd) {
+    size_t cursor = 0;
+
+    stub[cursor++] = 0xb8;
+    uint32_t syscall_number = SYS_close;
+    memcpy(stub + cursor, &syscall_number, sizeof(syscall_number));
+    cursor += sizeof(syscall_number);
+
+    stub[cursor++] = 0xbf;
+    uint32_t descriptor = (uint32_t)target_fd;
+    memcpy(stub + cursor, &descriptor, sizeof(descriptor));
+    cursor += sizeof(descriptor);
+
+    stub[cursor++] = 0x0f;
+    stub[cursor++] = 0x05;
+    stub[cursor++] = 0xcc;
+    return cursor;
+}
+
+static int execute_patch_stub(pid_t child,
+                              const struct remote_demo_ready *ready,
+                              const struct user_regs_struct *saved_registers,
+                              const unsigned char *stub,
+                              struct user_regs_struct *result_registers) {
+    if (write_remote(child, ready->patch_address, stub,
+                     REMOTE_DEMO_PATCH_SIZE) != 0) {
+        return -1;
+    }
+
+    struct user_regs_struct call_registers = *saved_registers;
+    call_registers.rip = ready->patch_address;
+    call_registers.rsp = (ready->stack_address + ready->stack_size - 128U) &
+                         ~UINT64_C(0xf);
+    call_registers.rbp = 0;
+    call_registers.orig_rax = (uint64_t)-1;
+    if (ptrace(PTRACE_SETREGS, child, NULL, &call_registers) != 0 ||
+        ptrace(PTRACE_CONT, child, NULL, NULL) != 0) {
+        return -1;
+    }
+
+    int status = 0;
+    if (waitpid(child, &status, 0) < 0 || !WIFSTOPPED(status) ||
+        WSTOPSIG(status) != SIGTRAP ||
+        ptrace(PTRACE_GETREGS, child, NULL, result_registers) != 0) {
+        errno = EIO;
+        return -1;
+    }
+    return 0;
+}
+
 static int mapping_contains(pid_t child, const char *needle) {
     char maps_path[64];
     int length = snprintf(maps_path, sizeof(maps_path), "/proc/%d/maps", child);
@@ -353,12 +432,12 @@ static int restore_and_verify(pid_t child,
                               const struct remote_demo_ready *ready,
                               const unsigned char *saved_patch,
                               const unsigned char *saved_path,
-                              size_t path_length,
                               const unsigned char *saved_stack,
                               const struct user_regs_struct *saved_registers) {
     if (write_remote(child, ready->patch_address, saved_patch,
                      REMOTE_DEMO_PATCH_SIZE) != 0 ||
-        write_remote(child, ready->path_address, saved_path, path_length) != 0 ||
+        write_remote(child, ready->path_address, saved_path,
+                     REMOTE_DEMO_PATH_CAPACITY) != 0 ||
         write_remote(child, ready->stack_address, saved_stack,
                      (size_t)ready->stack_size) != 0 ||
         ptrace(PTRACE_SETREGS, child, NULL, saved_registers) != 0) {
@@ -369,9 +448,10 @@ static int restore_and_verify(pid_t child,
     unsigned char path_check[REMOTE_DEMO_PATH_CAPACITY];
     if (read_remote(child, ready->patch_address, patch_check,
                     sizeof(patch_check)) != 0 ||
-        read_remote(child, ready->path_address, path_check, path_length) != 0 ||
+        read_remote(child, ready->path_address, path_check,
+                    sizeof(path_check)) != 0 ||
         memcmp(patch_check, saved_patch, sizeof(patch_check)) != 0 ||
-        memcmp(path_check, saved_path, path_length) != 0) {
+        memcmp(path_check, saved_path, sizeof(path_check)) != 0) {
         return -1;
     }
     return 0;
@@ -421,19 +501,28 @@ static int run_remote_load(enum load_mode mode, const char *library,
     }
 
     char target_path[REMOTE_DEMO_PATH_CAPACITY];
-    int target_length = mode == LOAD_FROM_MEMFD
-                            ? snprintf(target_path, sizeof(target_path),
-                                       "/proc/self/fd/%d", memory_fd)
-                            : snprintf(target_path, sizeof(target_path), "%s",
-                                       disk_path);
-    if (target_length < 0 || (size_t)target_length >= sizeof(target_path)) {
+    int target_length = -1;
+    if (mode == LOAD_FROM_MEMFD) {
+        target_length = snprintf(target_path, sizeof(target_path),
+                                 "/proc/self/fd/%d", memory_fd);
+    } else if (mode == LOAD_FROM_DISK) {
+        target_length = snprintf(target_path, sizeof(target_path), "%s",
+                                 disk_path);
+    }
+    if (mode != LOAD_FROM_TARGET_MEMFD &&
+        (target_length < 0 ||
+         (size_t)target_length >= sizeof(target_path))) {
         fprintf(stderr, "[-] Target library path is too long\n");
         return fail_after_spawn(child, marker_fd, memory_fd);
     }
-    size_t path_length = (size_t)target_length + 1U;
 
+    const char *mode_label = mode == LOAD_FROM_DISK
+                                 ? "on-disk"
+                                 : mode == LOAD_FROM_MEMFD
+                                       ? "inherited memfd-backed"
+                                       : "target-created memfd-backed";
     printf("[*] Attaching to controlled child PID %d for %s loading\n", child,
-           mode == LOAD_FROM_MEMFD ? "memfd-backed" : "on-disk");
+           mode_label);
     errno = 0;
     if (ptrace(PTRACE_ATTACH, child, NULL, NULL) != 0) {
         int attach_error = errno;
@@ -471,7 +560,8 @@ static int run_remote_load(enum load_mode mode, const char *library,
     if (saved_stack == NULL ||
         read_remote(child, ready.patch_address, saved_patch,
                     sizeof(saved_patch)) != 0 ||
-        read_remote(child, ready.path_address, saved_path, path_length) != 0 ||
+        read_remote(child, ready.path_address, saved_path,
+                    sizeof(saved_path)) != 0 ||
         read_remote(child, ready.stack_address, saved_stack,
                     (size_t)ready.stack_size) != 0) {
         perror("save remote state");
@@ -479,56 +569,130 @@ static int run_remote_load(enum load_mode mode, const char *library,
         return fail_after_spawn(child, marker_fd, memory_fd);
     }
 
+    int target_memory_fd = -1;
     unsigned char stub[REMOTE_DEMO_PATCH_SIZE];
+    struct user_regs_struct result_registers;
+    if (mode == LOAD_FROM_TARGET_MEMFD) {
+        static const char memfd_name[] = "remote-dlopen-demo";
+        if (write_remote(child, ready.path_address, memfd_name,
+                         sizeof(memfd_name)) != 0) {
+            perror("stage remote memfd name");
+            free(saved_stack);
+            return fail_after_spawn(child, marker_fd, memory_fd);
+        }
+
+        memset(stub, 0x90, sizeof(stub));
+        size_t create_length =
+            build_memfd_create_stub(stub, ready.path_address);
+        if (create_length > sizeof(stub) ||
+            execute_patch_stub(child, &ready, &saved_registers, stub,
+                               &result_registers) != 0) {
+            perror("execute remote memfd_create");
+            free(saved_stack);
+            return fail_after_spawn(child, marker_fd, memory_fd);
+        }
+
+        int64_t create_result = (int64_t)result_registers.rax;
+        if (create_result < 0) {
+            int syscall_error = (int)-create_result;
+            fprintf(stderr, "remote memfd_create: %s\n",
+                    strerror(syscall_error));
+            free(saved_stack);
+            fail_after_spawn(child, marker_fd, memory_fd);
+            return syscall_error == ENOSYS || syscall_error == EPERM ||
+                           syscall_error == EACCES
+                       ? 77
+                       : EXIT_FAILURE;
+        }
+        if ((uint64_t)create_result > INT_MAX) {
+            fprintf(stderr, "[-] Remote memfd_create returned an invalid fd\n");
+            free(saved_stack);
+            return fail_after_spawn(child, marker_fd, memory_fd);
+        }
+        target_memory_fd = (int)create_result;
+
+        char staging_path[64];
+        int staging_length = snprintf(staging_path, sizeof(staging_path),
+                                      "/proc/%d/fd/%d", child,
+                                      target_memory_fd);
+        if (staging_length < 0 ||
+            (size_t)staging_length >= sizeof(staging_path)) {
+            fprintf(stderr, "[-] Target memfd staging path is too long\n");
+            free(saved_stack);
+            return fail_after_spawn(child, marker_fd, memory_fd);
+        }
+        int staging_fd = open(staging_path, O_WRONLY | O_CLOEXEC);
+        if (staging_fd < 0 || copy_path_to_fd(disk_path, staging_fd) != 0) {
+            perror("stage target memfd");
+            if (staging_fd >= 0) {
+                close(staging_fd);
+            }
+            free(saved_stack);
+            return fail_after_spawn(child, marker_fd, memory_fd);
+        }
+        close(staging_fd);
+
+        target_length = snprintf(target_path, sizeof(target_path),
+                                 "/proc/self/fd/%d", target_memory_fd);
+        if (target_length < 0 ||
+            (size_t)target_length >= sizeof(target_path)) {
+            fprintf(stderr, "[-] Target memfd load path is too long\n");
+            free(saved_stack);
+            return fail_after_spawn(child, marker_fd, memory_fd);
+        }
+        printf("[+] Created fd %d inside the target and staged the library\n",
+               target_memory_fd);
+    }
+
+    size_t path_length = (size_t)target_length + 1U;
     memset(stub, 0x90, sizeof(stub));
     size_t stub_length = build_dlopen_stub(stub, ready.path_address,
                                            dlopen_address);
     if (stub_length > sizeof(stub) ||
-        write_remote(child, ready.path_address, target_path, path_length) != 0 ||
-        write_remote(child, ready.patch_address, stub, sizeof(stub)) != 0) {
+        write_remote(child, ready.path_address, target_path, path_length) != 0) {
         perror("stage remote call");
         free(saved_stack);
         return fail_after_spawn(child, marker_fd, memory_fd);
     }
 
-    struct user_regs_struct call_registers = saved_registers;
-    call_registers.rip = ready.patch_address;
-    call_registers.rsp = (ready.stack_address + ready.stack_size - 128U) &
-                         ~UINT64_C(0xf);
-    call_registers.rbp = 0;
-    if (ptrace(PTRACE_SETREGS, child, NULL, &call_registers) != 0 ||
-        ptrace(PTRACE_CONT, child, NULL, NULL) != 0) {
+    if (execute_patch_stub(child, &ready, &saved_registers, stub,
+                           &result_registers) != 0) {
         perror("execute remote dlopen");
         free(saved_stack);
         return fail_after_spawn(child, marker_fd, memory_fd);
     }
-
-    if (waitpid(child, &status, 0) < 0 || !WIFSTOPPED(status) ||
-        WSTOPSIG(status) != SIGTRAP) {
-        fprintf(stderr, "[-] Remote call did not return through INT3\n");
-        free(saved_stack);
-        return fail_after_spawn(child, marker_fd, memory_fd);
-    }
-
-    struct user_regs_struct result_registers;
-    if (ptrace(PTRACE_GETREGS, child, NULL, &result_registers) != 0 ||
-        result_registers.rax == 0) {
+    if (result_registers.rax == 0) {
         fprintf(stderr, "[-] Remote dlopen returned NULL\n");
         free(saved_stack);
         return fail_after_spawn(child, marker_fd, memory_fd);
     }
 
-    const char *mapping_marker = mode == LOAD_FROM_MEMFD
-                                     ? "memfd:remote-dlopen-demo"
-                                     : disk_path;
+    const char *mapping_marker = mode == LOAD_FROM_DISK
+                                     ? disk_path
+                                     : "memfd:remote-dlopen-demo";
     if (!mapping_contains(child, mapping_marker)) {
         fprintf(stderr, "[-] Expected library mapping was not visible\n");
         free(saved_stack);
         return fail_after_spawn(child, marker_fd, memory_fd);
     }
 
-    if (restore_and_verify(child, &ready, saved_patch, saved_path, path_length,
-                           saved_stack, &saved_registers) != 0) {
+    if (mode == LOAD_FROM_TARGET_MEMFD) {
+        memset(stub, 0x90, sizeof(stub));
+        size_t close_length = build_close_stub(stub, target_memory_fd);
+        if (close_length > sizeof(stub) ||
+            execute_patch_stub(child, &ready, &saved_registers, stub,
+                               &result_registers) != 0 ||
+            (int64_t)result_registers.rax != 0) {
+            fprintf(stderr, "[-] Could not close the target-created memfd\n");
+            free(saved_stack);
+            return fail_after_spawn(child, marker_fd, memory_fd);
+        }
+        printf("[+] Closed target fd %d after dlopen retained the mapping\n",
+               target_memory_fd);
+    }
+
+    if (restore_and_verify(child, &ready, saved_patch, saved_path, saved_stack,
+                           &saved_registers) != 0) {
         perror("restore remote state");
         free(saved_stack);
         return fail_after_spawn(child, marker_fd, memory_fd);
@@ -563,7 +727,10 @@ static int run_remote_load(enum load_mode mode, const char *library,
         close(memory_fd);
     }
     printf("[+] %s remote dlopen case completed\n",
-           mode == LOAD_FROM_MEMFD ? "Memfd-backed" : "On-disk");
+           mode == LOAD_FROM_DISK
+               ? "On-disk"
+               : mode == LOAD_FROM_MEMFD ? "Inherited memfd-backed"
+                                         : "Target-created memfd-backed");
     return EXIT_SUCCESS;
 }
 
@@ -573,7 +740,8 @@ int main(int argc, char **argv) {
         strcmp(argv[3], "--library") != 0 ||
         strcmp(argv[5], "--spawn") != 0) {
         fprintf(stderr,
-                "Usage: %s --mode disk|memfd --library <library.so> "
+                "Usage: %s --mode disk|memfd|target-memfd "
+                "--library <library.so> "
                 "--spawn <victim>\n",
                 argv[0]);
         return EXIT_FAILURE;
@@ -584,8 +752,10 @@ int main(int argc, char **argv) {
         mode = LOAD_FROM_DISK;
     } else if (strcmp(argv[2], "memfd") == 0) {
         mode = LOAD_FROM_MEMFD;
+    } else if (strcmp(argv[2], "target-memfd") == 0) {
+        mode = LOAD_FROM_TARGET_MEMFD;
     } else {
-        fprintf(stderr, "Mode must be disk or memfd\n");
+        fprintf(stderr, "Mode must be disk, memfd, or target-memfd\n");
         return EXIT_FAILURE;
     }
     return run_remote_load(mode, argv[4], argv[6]);

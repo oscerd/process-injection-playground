@@ -23,6 +23,7 @@ mechanism and its defensive implications.
 - [GNU C Library: Audit Module Loading](https://sourceware.org/glibc/manual/latest/html_node/Audit-Module-Loading.html)
 - [GNU C Library: Audit API Callbacks](https://sourceware.org/glibc/manual/latest/html_node/Audit-API-Callbacks.html)
 - [GNU C Library: Dynamic Linker Hardening](https://sourceware.org/glibc/manual/latest/html_node/Dynamic-Linker-Hardening.html)
+- [GNU linker options, including RELRO controls](https://sourceware.org/binutils/docs/ld/Options.html)
 - [System V ABI: ELF Object File Format](https://gabi.xinuos.com/elf.pdf)
 - [Yama Linux Security Module](https://www.kernel.org/doc/html/latest/admin-guide/LSM/Yama.html)
 

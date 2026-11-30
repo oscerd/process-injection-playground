@@ -23,9 +23,12 @@ injection,” which makes examples difficult to compare.
 | `process_vm_writev` GOT, Partial RELRO | Existing child | Targeted write to the `puts` jump slot | Target's next `puts` call | ELF64, non-PIE example | Cross-process access permitted and jump slot remains writable | Not needed; target executes a pre-existing benign callback and exits normally |
 | `process_vm_writev` GOT, Full RELRO | Existing child | Denied write to the read-only `puts` jump slot | None | ELF64, non-PIE example | Cross-process access permitted; mapping rejects the write | Not needed; `EFAULT` and unchanged binding are asserted |
 | `process_vm_writev` stack return | Existing child | One saved return address in a live frame | Function epilogue consumes the changed slot with `ret` | x86_64 | ptrace access-mode check permits the writer | No restoration; existing benign callback exits |
+| `.fini_array`, no RELRO | Existing child | `process_vm_writev` replaces one termination-function pointer | Runtime consumes the entry during normal exit | ELF64, non-PIE example | Cross-process access permitted and entry remains writable | Not needed; existing benign callback runs during shutdown |
+| `.fini_array`, Full RELRO | Existing child | Denied write to the protected termination-function pointer | Normal callback remains selected | ELF64, non-PIE example | Cross-process access permitted; mapping rejects the write | Not needed; `EFAULT`, unchanged entry, and normal callback are asserted |
 | `dlopen_inject` | Existing process | `PTRACE_POKETEXT` | Temporary stub calls `dlopen` | x86_64, glibc | ptrace attach permitted; compatible libc | Patched instruction bytes and registers are restored; loaded library remains |
 | `remote_memfd_dlopen`, disk | Existing child | Ptrace call stub, pathname storage, and dedicated stack | Remote `dlopen` call and ELF constructor | x86_64, glibc | Parent-child ptrace attach permitted; compatible libc | Patch, path, stack, and registers restored; file-backed library remains loaded |
-| `remote_memfd_dlopen`, memfd | Controlled child inheriting a populated memfd | Same ptrace call stub with `/proc/self/fd/<fd>` | Remote `dlopen` call and ELF constructor | x86_64, glibc | Same ptrace access plus `memfd_create` availability | Patch, path, stack, and registers restored; memfd-backed library remains loaded |
+| `remote_memfd_dlopen`, inherited memfd | Controlled child inheriting a populated memfd | Same ptrace call stub with `/proc/self/fd/<fd>` | Remote `dlopen` call and ELF constructor | x86_64, glibc | Same ptrace access plus parent-side `memfd_create` | Patch, path, stack, and registers restored; loaded mapping and inherited descriptor remain |
+| `remote_memfd_dlopen`, target-created memfd | Existing controlled child | Remote `memfd_create`, procfs descriptor staging, remote `dlopen`, and remote `close` | Remote loader call and ELF constructor | x86_64, glibc | Ptrace, target-side `memfd_create`, and `/proc/<pid>/fd` access | Patch, path, stack, and registers restored; descriptor closed; loaded mapping remains |
 | `ld_preload` | Controlled launch | ELF dynamic loader | Constructor and symbol resolution | Generally architecture-neutral | Control of the new process environment | Not applicable |
 | `ld_audit` | Controlled launch | GNU runtime-linker audit API | Audit callbacks observe object loading and symbol binding | Common GNU/Linux ABIs | Control of the new process environment | Not applicable; original binding is preserved |
 | `memfd_dlopen` | Current process | `memfd_create`, `/proc/self/fd`, and `dlopen` | Constructor and exported function | Generally architecture-neutral | Ability to create a memfd and load an ELF object | Handle is closed normally; mapping is removed by `dlclose` |
@@ -47,7 +50,8 @@ injection,” which makes examples difficult to compare.
   [T1055.009, Proc Memory](https://attack.mitre.org/techniques/T1055/009/).
 - `process_vm_writev` does not currently have a dedicated ATT&CK sub-technique;
   use the parent [T1055](https://attack.mitre.org/techniques/T1055/) and describe
-  the actual execution trigger when one is present.
+  the actual execution trigger when one is present. This applies to the GOT,
+  saved-return, and `.fini_array` examples.
 - Linux `LD_PRELOAD` maps to
   [T1574.006, Dynamic Linker Hijacking](https://attack.mitre.org/techniques/T1574/006/).
 - `LD_AUDIT` belongs to the same dynamic-linker environment family, but this
@@ -74,4 +78,4 @@ The most useful next combinations are:
 
 1. Clone races and signal/syscall interruption in a changing thread group.
 2. AArch64 register and instruction-cache handling.
-3. A target-created memfd comparison using a reversible remote syscall path.
+3. PIE and stripped-ELF variants for the current control-flow surfaces.

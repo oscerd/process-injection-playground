@@ -53,6 +53,8 @@ Use the `process_vm_writev` victims in this order:
    mapping rejects the write.
 6. `stack_return`: replace a saved return address in a known live frame and
    compare the `ret` trigger with the earlier indirect-call triggers.
+7. `fini_array_hijack`: replace one termination callback, trigger it through a
+   normal exit, then compare the same slot under Full RELRO.
 
 This separates access policy, remote writing, and execution redirection into
 independently observable steps.
@@ -107,11 +109,12 @@ For each example, identify:
 inside the current process. Compare its memory maps and file activity with the
 ordinary file-backed `dlopen` path.
 
-Then run `remote_memfd_dlopen` in both modes. It uses the same ptrace-driven
-remote `dlopen` call for an ordinary path and an inherited memfd path. The
-parent creates and populates the memfd before the controlled child starts, so
-the lab demonstrates remote loading from an inherited descriptor rather than
-remote `memfd_create` inside an arbitrary process.
+Then run all three `remote_memfd_dlopen` modes. They use the same
+ptrace-driven remote `dlopen` call for an ordinary path, an inherited memfd,
+and a memfd created inside the stopped child. Compare the lifecycle of the two
+anonymous descriptors: inherited mode populates one before launch, while
+target-created mode executes remote `memfd_create` and `close` stubs and stages
+the object through `/proc/<pid>/fd/<fd>`.
 
 ## Observe and deny
 
@@ -132,8 +135,10 @@ example succeed.
 - Add `PR_SET_DUMPABLE=0` to another victim and compare the error path.
 - Compare PIE and non-PIE target addresses.
 - Inspect Partial and Full RELRO binaries with `readelf`.
-- Capture `/proc/<pid>/maps` for both `remote_memfd_dlopen` modes and compare
-  named and `memfd:` mappings.
+- Capture `/proc/<pid>/maps` for all `remote_memfd_dlopen` modes and compare
+  named and `memfd:` mappings, plus inherited versus closed descriptors.
+- Inspect both `.fini_array` victims with `readelf -lW` and relate the
+  `PT_GNU_RELRO` range to the successful write and `EFAULT` denial.
 - Trace `thread_hijack` and count which ptrace requests target the leader, the
   selected worker, and the stopped sibling workers.
 - Write a detector that distinguishes `PTRACE_SEIZE` observation from later

@@ -34,6 +34,7 @@ fragile injection variants.
 - [x] Add the `process_vm_writev` memory-write primitive.
 - [x] Compose `process_vm_writev` with a separately testable execution trigger.
 - [x] Add a targeted GOT overwrite lab and Full RELRO blocked case.
+- [x] Add a `.fini_array` exit-callback lab and Full RELRO blocked case.
 - [x] Add an opt-in `PTRACE_TRACEME` register-redirection lab.
 - [x] Compare `PTRACE_SETREGS` with targeted `PTRACE_POKEUSER` writes.
 - [x] Add a controlled stack return-address overwrite lab.
@@ -43,6 +44,7 @@ fragile injection variants.
 - [x] Add a non-modifying `LD_AUDIT` loader instrumentation lab.
 - [x] Add in-process `memfd`-backed shared-object staging.
 - [x] Add an on-disk versus inherited-`memfd` remote `dlopen` comparison.
+- [x] Add a target-created `memfd` mode with reversible remote syscalls.
 - [x] Add a reversible VDSO function-replacement lab mapped to T1055.014.
 - [ ] Add a GDB-based example as a legitimate-tool comparison.
 - [ ] Add seccomp user-notification as an experimental controlled-launch lab.
