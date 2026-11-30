@@ -30,9 +30,15 @@ iovecs can cross inaccessible pages and return a partial result.
 For ptrace labs, observe the request sequence rather than only the syscall name:
 
 ```bash
-strace -f -e trace=ptrace,wait4 \
+strace -e trace=ptrace,wait4 \
   ./ptrace/inject <controlled-victim-pid>
 ```
+
+Do not add `-f` around a lab that must establish its own ptrace relationship.
+`strace -f` can follow the child first and make the lab's attach or
+`PTRACE_TRACEME` sequence fail. Tracing only the injector exposes its ptrace
+requests but not syscalls executed remotely inside the child. Use system-wide
+audit or eBPF telemetry when both sides of that sequence are required.
 
 Look for modification requests such as `PTRACE_POKETEXT`, `PTRACE_POKEDATA`,
 `PTRACE_POKEUSER`, and `PTRACE_SETREGS`. Legitimate debuggers and crash handlers
@@ -42,7 +48,7 @@ ancestry, executable identity, target identity, and follow-on behavior.
 Compare that sequence with the non-modifying observer:
 
 ```bash
-strace -f -e trace=ptrace,wait4 \
+strace -e trace=ptrace,wait4 \
   ./ptrace_seize/observer --spawn ./ptrace_seize/victim-process/sample
 ```
 
@@ -53,10 +59,10 @@ useful reminder that a ptrace event is not, by itself, proof of injection.
 Now compare the opt-in execution-redirection sequence:
 
 ```bash
-strace -f -e trace=ptrace,wait4 \
+strace -e trace=ptrace,wait4 \
   ./ptrace_traceme/redirector --spawn \
   ./ptrace_traceme/victim-process/sample
-strace -f -e trace=ptrace,wait4 \
+strace -e trace=ptrace,wait4 \
   ./ptrace_traceme/redirector --pokeuser --spawn \
   ./ptrace_traceme/victim-process/sample
 ```
@@ -70,7 +76,7 @@ RIP changes to an existing function in the victim.
 The recovery-oriented sequence is longer:
 
 ```bash
-strace -f -e trace=ptrace,wait4 \
+strace -e trace=ptrace,wait4 \
   ./ptrace_restore/inject --spawn \
   ./ptrace_restore/victim-process/sample
 ```
@@ -83,7 +89,7 @@ ptrace sequence from syscall, audit, or endpoint telemetry.
 Now compare a complete thread group:
 
 ```bash
-strace -f -e trace=ptrace,wait4,tgkill \
+strace -e trace=ptrace,wait4,tgkill \
   ./thread_hijack/injector --spawn \
   ./thread_hijack/victim-process/sample
 ```
@@ -159,19 +165,21 @@ to show that target authorization is still checked before mapping permissions.
 Observe the exec-time entry replacement separately:
 
 ```bash
-strace -f -e trace=ptrace,execve,wait4 \
-  ./process_hollowing/hollower --spawn \
+./process_hollowing/hollower --spawn \
   ./process_hollowing/victim-process/sample
 ```
 
 The high-signal sequence is `PTRACE_TRACEME`, `execve`, an exec-time stop,
 `PTRACE_GETREGS`, `PTRACE_POKETEXT`, and continuation. A debugger can share much
 of that lifecycle, so verify that the entry bytes diverge from the backing file.
+Capturing the child-side `PTRACE_TRACEME` and `execve` together requires a
+system-wide observer; following the child with `strace -f` would compete with
+the trace relationship under test.
 
 Observe the VDSO destination separately:
 
 ```bash
-strace -f -e trace=ptrace,wait4,kill \
+strace -e trace=ptrace,wait4,kill \
   ./vdso_hijack/injector --spawn ./vdso_hijack/victim-process/sample
 ```
 
@@ -183,26 +191,52 @@ signal-driven execution, trap, restoration write, and destination mapping.
 Compare remote disk-backed and memfd-backed loader activity:
 
 ```bash
-strace -f -e trace=ptrace,memfd_create,openat,wait4 \
+strace -e trace=ptrace,memfd_create,openat,wait4 \
   ./remote_memfd_dlopen/inject --mode disk \
   --library ./remote_memfd_dlopen/demo_lib.so \
   --spawn ./remote_memfd_dlopen/victim-process/sample
-strace -f -e trace=ptrace,memfd_create,openat,wait4 \
+strace -e trace=ptrace,memfd_create,openat,wait4 \
   ./remote_memfd_dlopen/inject --mode memfd \
   --library ./remote_memfd_dlopen/demo_lib.so \
   --spawn ./remote_memfd_dlopen/victim-process/sample
-strace -f -e trace=ptrace,memfd_create,openat,close,wait4 \
+strace -e trace=ptrace,memfd_create,openat,close,wait4 \
   ./remote_memfd_dlopen/inject --mode target-memfd \
+  --library ./remote_memfd_dlopen/demo_lib.so \
+  --spawn ./remote_memfd_dlopen/victim-process/sample
+strace -e trace=ptrace,pidfd_open,pidfd_getfd,close,wait4 \
+  ./remote_memfd_dlopen/inject --mode target-pidfd \
   --library ./remote_memfd_dlopen/demo_lib.so \
   --spawn ./remote_memfd_dlopen/victim-process/sample
 ```
 
 All cases have an attach, patch, register-write, trap, restoration, and detach
 sequence. Inherited memfd mode creates an anonymous file before the child
-starts. Target-created mode executes `memfd_create` and `close` in the child
-through temporary syscall stubs, while the injector opens
-`/proc/<pid>/fd/<fd>` to populate it. Both memfd modes leave a mapping named
-`memfd:remote-dlopen-demo (deleted)`; disk mode leaves the ordinary pathname.
+starts. Both target-created modes execute `memfd_create` and `close` in the
+child through temporary syscall stubs. One opens `/proc/<pid>/fd/<fd>` from the
+injector, while the other calls `pidfd_open` and `pidfd_getfd`. All three memfd
+modes leave a mapping named `memfd:remote-dlopen-demo (deleted)`; disk mode
+leaves the ordinary pathname.
+
+Because the commands above trace only the injector, they do not show the
+remotely executed target-side `memfd_create` or `close`. Those events require a
+non-ptrace system-wide observer. They do show the injector-side procfs or pidfd
+staging calls and its ptrace requests.
+
+Observe anonymous staging and its denied transition separately:
+
+```bash
+strace -e trace=ptrace,wait4 \
+  ./remote_mmap_exec/injector --spawn \
+  ./remote_mmap_exec/victim-process/sample
+./remote_mmap_exec/injector --spawn \
+  ./remote_mmap_exec/victim-process/seccomp_denied
+```
+
+The success case creates an RW anonymous page, writes the benign stub, changes
+the page to RX, executes it, and removes it. The negative case reaches the same
+staging point, but the target's seccomp filter returns `EACCES` for
+`mprotect(PROT_EXEC)`. System-wide telemetry should correlate the injector's
+ptrace activity with target-side `mmap`, `mprotect`, `SIGTRAP`, and `munmap`.
 
 ## Audit example
 
@@ -235,7 +269,9 @@ than ad hoc commands.
 | GOT redirection | Remote write lands in a relocation slot and a later indirect call reaches an unusual executable address | Profilers, hot patching, compatibility and instrumentation tools |
 | saved return-address redirection | Remote write lands on a writable stack and a later `ret` reaches an unusual executable address | Debuggers, checkpoint/restore tools, specialized instrumentation |
 | `.fini_array` redirection | Remote write lands in a termination-function array and changed execution occurs during orderly exit | Test harnesses, instrumentation, unusual hot-patching systems |
+| Anonymous RW-to-RX staging | Cross-process write into a new RW page, executable permission transition, first execution, trap, and removal | JIT runtimes, debuggers, hot patchers, language runtimes |
 | `memfd` plus `dlopen` | Writes to a memfd followed by `/proc/self/fd` access and an executable memory-backed ELF mapping | JIT runtimes, sandboxing, package systems, temporary executable artifacts |
+| Pidfd descriptor staging | `pidfd_open` and `pidfd_getfd` obtain a target descriptor before content is written and loaded | Checkpoint tools, service managers, diagnostics, container tooling |
 | remote `dlopen` | ptrace activity followed by a new file-backed or memfd-backed shared-object mapping | Debuggers, live instrumentation, observability agents |
 | `LD_PRELOAD` | Loader variable plus an unusual early library mapping | Profilers, sanitizers, compatibility shims, test harnesses |
 | `LD_AUDIT` | Loader audit variable, audit namespace mappings, and early audit callbacks | Linker diagnostics, tracing, profiling, and test tools |
@@ -252,8 +288,10 @@ than ad hoc commands.
   permissions and record the successful redirect versus asserted `EFAULT`.
 - Compare the no-RELRO and Full RELRO `.fini_array` victims; record the delayed
   exit trigger as well as the successful write versus asserted `EFAULT`.
-- Compare all three `remote_memfd_dlopen` modes and record the differences in
+- Compare all four `remote_memfd_dlopen` modes and record the differences in
   file, descriptor, module-load, ptrace, and memory-map telemetry.
+- Compare the successful and seccomp-denied anonymous mapping cases. Record the
+  RW allocation, attempted permission change, errno, marker state, and removal.
 
 Do not automatically weaken Yama, SELinux, AppArmor, or container isolation in
 test scripts. A blocked lab is useful evidence, not a setup failure.

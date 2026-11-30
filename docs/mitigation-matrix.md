@@ -4,19 +4,19 @@ No single control blocks every example because the repository covers different
 lifecycles and primitives. Use this matrix to choose negative tests and to avoid
 overstating what a mitigation protects.
 
-| Control | Ptrace operations | `/proc/<pid>/mem` | `process_vm_writev` | Loader environment | `memfd_dlopen` | Main trade-off |
+| Control | Ptrace operations | `/proc/<pid>/mem` | `process_vm_writev` | Loader environment | Staging and loading | Main trade-off |
 | --- | --- | --- | --- | --- | --- | --- |
-| Credentials and dumpability | Strong effect | Strong effect | Strong effect | Little direct effect | None for self-load | Restricts debugging and crash collection |
-| Yama `ptrace_scope` | Strong effect | Strong effect through ptrace access checks | Strong effect through ptrace access checks | None | None | Higher modes limit developer and support workflows |
-| `CAP_SYS_PTRACE` management | Controls privileged override | Controls privileged override | Controls privileged override | None | None | Broad capability should be tightly scoped |
-| SELinux or AppArmor | Can restrict | Can restrict procfs access | Can restrict | Can restrict loader/module access | Can restrict executable mappings and procfs paths | Requires policy design and maintenance |
-| PID and user namespaces | Narrows visible or reachable targets | Narrows procfs view | Narrows reachable targets | Mostly per-process | Mostly per-process | Isolation depends on namespace and mount configuration |
-| Seccomp | Can deny ptrace requests | Can restrict required file syscalls | Can deny `process_vm_writev` | Applied after process startup in many designs | Can deny `memfd_create` or related operations | Filters must account for legitimate tooling |
+| Credentials and dumpability | Strong effect | Strong effect | Strong effect | Little direct effect | Remote staging is affected; self-load is not | Restricts debugging and crash collection |
+| Yama `ptrace_scope` | Strong effect | Strong effect through ptrace access checks | Strong effect through ptrace access checks | None | Affects remote ptrace and `pidfd_getfd`; not self-load | Higher modes limit developer and support workflows |
+| `CAP_SYS_PTRACE` management | Controls privileged override | Controls privileged override | Controls privileged override | None | Can affect remote access but not ordinary self-load | Broad capability should be tightly scoped |
+| SELinux or AppArmor | Can restrict | Can restrict procfs access | Can restrict | Can restrict loader/module access | Can restrict executable mappings, procfs, pidfds, and loading | Requires policy design and maintenance |
+| PID and user namespaces | Narrows visible or reachable targets | Narrows procfs view | Narrows reachable targets | Mostly per-process | Narrows target and descriptor visibility | Isolation depends on namespace and mount configuration |
+| Seccomp | Can deny ptrace requests | Can restrict required file syscalls | Can deny `process_vm_writev` | Applied after process startup in many designs | Can deny `memfd_create`, `mmap`, or permission changes | Filters must account for legitimate tooling |
 | `PR_SET_DUMPABLE=0` | Blocks ordinary attach | Restricts procfs memory access | Blocks ordinary remote access | None | None for self-load | Impacts diagnostics and core dumps |
 | Secure-execution mode | None | None | None | Strips or restricts variables such as `LD_PRELOAD` and `LD_AUDIT` | None for explicit self-load | Primarily applies to privileged execution transitions |
 | Static linking | None | None | None | Removes normal dynamic-loader interposition | Prevents loading into a fully static target unless it embeds loader support | Larger binaries and reduced runtime flexibility |
 | Full RELRO | Does not block arbitrary ptrace writes | Does not necessarily block procfs writes | Blocks writes that respect mapping permissions | None | None | Protects designated relocated data, commonly including GOT and init/fini arrays, but not all control-flow data |
-| NX and W^X | Complicates direct code execution | Complicates direct code execution | Prevents execution from non-executable data pages | Loader maps executable segments normally | Loader maps executable ELF segments normally | Does not stop reuse of already-executable code |
+| NX and W^X | Complicates direct code execution | Complicates direct code execution | Prevents execution from non-executable data pages | Loader maps executable segments normally | W^X avoids simultaneous write and execute but may allow RW-to-RX transitions | Does not stop reuse of already-executable code |
 
 ## Detection remains necessary
 
@@ -33,8 +33,9 @@ therefore correlate:
 - behavior that follows the memory or control-flow change.
 
 The non-dumpable victim asserts an access-policy denial. The Full RELRO victim
-asserts a mapping-permission failure after access is granted. Future labs should
-add asserted denials for seccomp and namespace boundaries.
+asserts a mapping-permission failure after access is granted. The remote mmap
+seccomp victim asserts denial of an executable permission transition after RW
+allocation and staging. Future labs should add namespace and LSM denials.
 
 The controlled `proc_mem` lab also shows why mapping permissions and access
 authorization must be reported separately: the parent may be authorized to open
@@ -43,10 +44,17 @@ kernel's procfs memory force policy.
 
 The remote memfd comparison composes controls from two columns. Ptrace policy
 governs the remote call, while seccomp or an LSM can separately affect memfd
-creation, procfs descriptor access, and executable mappings. Inherited mode
-creates the memfd in the parent before launch; target-created mode exercises
-`memfd_create` and `close` inside the stopped child and stages bytes through
-`/proc/<pid>/fd/<fd>`.
+creation, descriptor access, and executable mappings. Inherited mode creates
+the memfd in the parent before launch. The target-created modes exercise
+`memfd_create` and `close` inside the stopped child and stage bytes through
+either `/proc/<pid>/fd/<fd>` or `pidfd_getfd`. The latter is independently
+subject to a ptrace access-mode check.
+
+The remote mmap pair separates W^X from transition policy. The success case is
+never writable and executable simultaneously, but it is allowed to move from
+RW to RX. The seccomp case rejects `mprotect(PROT_EXEC)` with `EACCES`, after
+which the injector verifies RW permissions, removes the page, and restores the
+child.
 
 The `.fini_array` pair extends the Full RELRO experiment beyond a GOT jump slot.
 The same `process_vm_writev` primitive succeeds against the no-RELRO entry and

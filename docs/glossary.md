@@ -36,6 +36,12 @@ An object stored in an anonymous or temporary memory file, such as a memfd,
 rather than a persistent pathname. Memory-backed does not mean invisible: file
 descriptors, mappings, and memory contents remain observable.
 
+## Pidfd
+
+A file descriptor that refers to a process without relying only on a numeric PID.
+`pidfd_getfd` can duplicate one of the referenced process's descriptors after a
+ptrace access-mode check. The duplicate shares the same open file description.
+
 ## Ptrace access-mode check
 
 A kernel authorization check reused by ptrace and other cross-process
@@ -62,6 +68,12 @@ data, a control-flow value, or executable instructions.
 
 Placing data or code where a later execution mechanism can consume it. Staging
 and execution can use different primitives.
+
+## W^X
+
+A memory-permission policy under which a mapping is not writable and executable
+at the same time. W^X and a policy that forbids later RW-to-RX transitions are
+related but distinct controls.
 
 ## Tracee and tracer
 

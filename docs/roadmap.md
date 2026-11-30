@@ -9,6 +9,8 @@ fragile injection variants.
 - [x] Add a deterministic, benign automated lab.
 - [x] Document lifecycle, write primitive, execution trigger, and recovery
       separately.
+- [x] Document backing objects, staging interfaces, permission transitions, and
+      retained artifacts separately.
 - [x] Add curated research and an initial detection lab.
 - [x] Separate field observations, malware analysis, PoCs, and detection-only
       reporting.
@@ -21,7 +23,8 @@ fragile injection variants.
 
 - [x] Add a save/trap/restore test proving that the target remains alive.
 - [x] Add a non-dumpable victim with an asserted denied-access result.
-- [ ] Add denied-access modes for namespaces, seccomp, and LSM policy.
+- [x] Add a seccomp-denied executable permission transition.
+- [ ] Add denied-access modes for namespaces and LSM policy.
 - [x] Add a deterministic multi-threaded victim and whole-group recovery.
 - [ ] Add clone races and asynchronous signal interruption during tracing.
 - [x] Add a Partial versus Full RELRO executable comparison.
@@ -45,6 +48,8 @@ fragile injection variants.
 - [x] Add in-process `memfd`-backed shared-object staging.
 - [x] Add an on-disk versus inherited-`memfd` remote `dlopen` comparison.
 - [x] Add a target-created `memfd` mode with reversible remote syscalls.
+- [x] Compare procfs and `pidfd_getfd` staging of a target-created memfd.
+- [x] Add reversible anonymous `mmap`, RW-to-RX, execution, and `munmap`.
 - [x] Add a reversible VDSO function-replacement lab mapped to T1055.014.
 - [ ] Add a GDB-based example as a legitimate-tool comparison.
 - [ ] Add seccomp user-notification as an experimental controlled-launch lab.

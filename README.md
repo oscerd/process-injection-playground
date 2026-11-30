@@ -29,8 +29,9 @@ process state and are intentionally architecture-specific.
 | [`proc_mem`](proc_mem/) | Running process | `/proc/<pid>/mem` | Data-only or `PTRACE_SETREGS` | [T1055.009](https://attack.mitre.org/techniques/T1055/009/) | Includes read-only mapping and non-dumpable cases |
 | [`process_vm_writev`](process_vm_writev/) | Running child | `process_vm_writev` | Marker, function pointer, GOT, or saved return address | [T1055](https://attack.mitre.org/techniques/T1055/) | Includes non-dumpable and Full RELRO denials |
 | [`fini_array_hijack`](fini_array_hijack/) | Running child | `process_vm_writev` into `.fini_array` | Normal process termination | [T1055](https://attack.mitre.org/techniques/T1055/) | Compares no RELRO with Full RELRO denial |
+| [`remote_mmap_exec`](remote_mmap_exec/) | Running child | Remote `mmap`, ptrace staging, and `mprotect` | RIP enters anonymous RX memory | [T1055.008](https://attack.mitre.org/techniques/T1055/008/) | Restores state, unmaps memory, and asserts seccomp denial |
 | [`dlopen_inject`](dlopen_inject/) | Running process | ptrace memory writes | Remote `dlopen` call | T1055 / T1055.008 | x86_64, glibc, restores patched code |
-| [`remote_memfd_dlopen`](remote_memfd_dlopen/) | Running child | Ptrace call stubs plus disk or `memfd` staging | Remote `dlopen` and constructor | T1055 / T1055.008 | Includes inherited and target-created memfds |
+| [`remote_memfd_dlopen`](remote_memfd_dlopen/) | Running child | Ptrace call stubs plus disk or `memfd` staging | Remote `dlopen` and constructor | T1055 / T1055.008 | Includes inherited, procfs-staged, and pidfd-staged memfds |
 | [`ld_preload`](ld_preload/) | Process launch | Dynamic linker | Constructor and symbol interposition | [T1574.006](https://attack.mitre.org/techniques/T1574/006/) | Launch-time linker hijacking, not live injection |
 | [`ld_audit`](ld_audit/) | Process launch | Runtime-linker audit API | Original binding is preserved | Related to [T1574.006](https://attack.mitre.org/techniques/T1574/006/) | Loader instrumentation, not injection |
 | [`memfd_dlopen`](memfd_dlopen/) | Current process | `memfd_create` and `dlopen` | ELF constructor and exported function | [T1620](https://attack.mitre.org/techniques/T1620/) | Memory-backed staging, not remote injection |
@@ -64,8 +65,10 @@ restoration, multi-thread coordination, reversible VDSO modification,
 exec-time entry-point stomping, procfs read-only memory behavior, loader
 auditing, benign data and control-flow writes, a saved return-address redirect,
 Partial versus Full RELRO for GOT and `.fini_array` entries, asserted
-non-dumpable denials, and local and remote memory-backed shared-object loading.
-They normally need neither root nor a change to `kernel.yama.ptrace_scope`.
+non-dumpable denials, reversible anonymous RW-to-RX staging, a seccomp
+executable-transition denial, and local and remote memory-backed shared-object
+loading. They normally need neither root nor a change to
+`kernel.yama.ptrace_scope`.
 
 Individual labs retain their own `Makefile` and README:
 
@@ -83,10 +86,12 @@ A Linux injection chain is easier to understand when separated into parts:
    Linux Security Modules decide whether cross-process access is allowed.
 2. **Memory write**: examples include ptrace requests, `/proc/<pid>/mem`, and
    `process_vm_writev`.
-3. **Execution trigger**: examples include changing registers, patching an
+3. **Staging and permissions**: content may reuse an existing mapping, enter an
+   anonymous RW page that later becomes RX, or be loaded from a file or memfd.
+4. **Execution trigger**: examples include changing registers, patching an
    instruction, replacing a stack return address, or changing a function
    pointer consumed during an indirect call or normal process termination.
-4. **Recovery**: reliable tooling restores registers and overwritten bytes and
+5. **Recovery**: reliable tooling restores registers and overwritten bytes and
    accounts for signals and multiple threads.
 
 A remote-memory write alone is not code execution. Likewise, `LD_PRELOAD` is a
@@ -96,6 +101,7 @@ process. Keeping those distinctions visible is a core goal of this playground.
 ## Documentation
 
 - [Technique and capability matrix](docs/technique-matrix.md)
+- [Memory and object staging surfaces](docs/staging-surfaces.md)
 - [Guided learning path](docs/lab-guide.md)
 - [Annotated reading guide](docs/reading-guide.md)
 - [Literature and PoC coverage map](docs/literature-map.md)
@@ -113,7 +119,8 @@ process. Keeping those distinctions visible is a core goal of this playground.
 - `CAP_SYS_PTRACE`
 - SELinux and AppArmor policy
 - PID and user namespaces
-- writable versus executable mappings, PIE, NX, and RELRO
+- writable versus executable mappings, permission transitions, PIE, NX, and
+  RELRO
 - static linking and alternate C libraries such as musl
 
 The examples never change those controls automatically. In particular, do not

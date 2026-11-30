@@ -92,6 +92,9 @@ changes without recovery.
 - `vdso_hijack` replaces eight bytes in `__vdso_gettimeofday`, exercises the
   modified function, and restores the kernel-provided mapping. Compare that
   narrow surface with the broader T1055.014 chain described by ATT&CK.
+- `remote_mmap_exec` creates anonymous RW memory, stages a benign marker,
+  transitions the page to RX, executes it, removes the mapping, and restores
+  the child. Run its seccomp victim to assert denial of `PROT_EXEC`.
 - `dlopen_inject` writes a temporary call stub, invokes `dlopen`, and restores
   the overwritten instruction bytes and registers.
 
@@ -109,21 +112,31 @@ For each example, identify:
 inside the current process. Compare its memory maps and file activity with the
 ordinary file-backed `dlopen` path.
 
-Then run all three `remote_memfd_dlopen` modes. They use the same
-ptrace-driven remote `dlopen` call for an ordinary path, an inherited memfd,
-and a memfd created inside the stopped child. Compare the lifecycle of the two
-anonymous descriptors: inherited mode populates one before launch, while
-target-created mode executes remote `memfd_create` and `close` stubs and stages
-the object through `/proc/<pid>/fd/<fd>`.
+Then run all four `remote_memfd_dlopen` modes. They use the same ptrace-driven
+remote `dlopen` call for an ordinary path, an inherited memfd, and two memfds
+created inside the stopped child. Compare the lifecycle of the anonymous
+descriptors: inherited mode populates one before launch; the target-created
+modes use either `/proc/<pid>/fd/<fd>` or `pidfd_getfd` before executing a
+remote `close`.
+
+Use the [staging-surface guide](staging-surfaces.md) to compare backing objects,
+permission transitions, triggers, and retained artifacts across the mmap and
+loader cases.
 
 ## Observe and deny
 
-Where available, trace a lab with a narrow syscall filter:
+Where available, trace a non-ptrace lab with a narrow syscall filter:
 
 ```bash
-strace -f -e trace=ptrace,process_vm_writev,memfd_create,openat \
-  make test
+strace -f -e trace=process_vm_writev \
+  ./process_vm_writev/inject --spawn \
+  ./process_vm_writev/victim-process/sample
 ```
+
+For ptrace labs, trace the injector without `-f`, or use system-wide audit or
+eBPF telemetry. Following the child with `strace -f` can establish a competing
+ptrace relationship and prevent the lab injector from attaching. See the
+[detection lab](detection-lab.md) for examples.
 
 A useful lab includes both a successful mechanism and a denied case. Preserve
 the denial as evidence. Do not turn off a security control merely to make every
@@ -137,6 +150,10 @@ example succeed.
 - Inspect Partial and Full RELRO binaries with `readelf`.
 - Capture `/proc/<pid>/maps` for all `remote_memfd_dlopen` modes and compare
   named and `memfd:` mappings, plus inherited versus closed descriptors.
+- Compare procfs and pidfd staging while recording `openat`, `pidfd_open`, and
+  `pidfd_getfd`; verify that the final memfd mapping is otherwise equivalent.
+- Record the anonymous mapping before staging, after RW-to-RX transition, and
+  after `munmap`; repeat with the seccomp denial victim.
 - Inspect both `.fini_array` victims with `readelf -lW` and relate the
   `PT_GNU_RELRO` range to the successful write and `EFAULT` denial.
 - Trace `thread_hijack` and count which ptrace requests target the leader, the

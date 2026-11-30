@@ -11,6 +11,8 @@ injection,” which makes examples difficult to compare.
 | `ptrace_traceme` with `SETREGS` | Opt-in child | Register set replaced with `PTRACE_SETREGS` | RIP selects an existing function | x86_64 | Child permits its parent with `PTRACE_TRACEME` | No restoration; selected benign function exits |
 | `ptrace_traceme` with `POKEUSER` | Opt-in child | RIP and RSP user-area fields written individually | RIP selects an existing function | x86_64 | Child permits its parent with `PTRACE_TRACEME` | No restoration; selected benign function exits |
 | `ptrace_restore` | Existing child | Dedicated code slot, data marker, and registers changed with ptrace | Temporary stub writes a marker and traps with `INT3` | x86_64 | Parent-child ptrace attach permitted | Code, marker, and registers are read back and verified before detach; child resumes normally |
+| `remote_mmap_exec` | Existing child | Remote `mmap`, ptrace staging into RW memory, then remote `mprotect` to RX | RIP enters the anonymous mapping and the stub traps with `INT3` | x86_64 | Parent-child ptrace attach and executable transition permitted | Remote `munmap`, marker restoration, patch restoration, register restoration, and resumed child are asserted |
+| `remote_mmap_exec`, seccomp denial | Existing child | RW mapping and staging succeed; target filter rejects `mprotect(PROT_EXEC)` | None | x86_64 | Ptrace permitted; target deliberately denies the permission transition | `EACCES`, unchanged marker, RW permissions, removal, and resumed child are asserted |
 | `thread_hijack` | Stable four-TID child | Every TID seized and stopped; one worker's code, data, and registers changed | Selected worker traps with `INT3` while siblings remain stopped | x86_64, POSIX threads | Ptrace seize permitted for every TID | Selected state restored and verified; every TID detached and resumed |
 | `vdso_hijack` | Existing child | Eight bytes at `__vdso_gettimeofday` replaced with ptrace | Victim directly calls the modified VDSO function | x86_64 with named VDSO export | Parent-child ptrace attach permitted | Original VDSO bytes restored and normal function result asserted |
 | `process_hollowing` entry stomp | Exec-stopped child | `PTRACE_POKETEXT` replaces bytes at initial RIP | Child continues at the modified entry point | x86_64 | Child requests tracing before `exec` | No restoration; benign replacement exits with marker 42 |
@@ -28,7 +30,8 @@ injection,” which makes examples difficult to compare.
 | `dlopen_inject` | Existing process | `PTRACE_POKETEXT` | Temporary stub calls `dlopen` | x86_64, glibc | ptrace attach permitted; compatible libc | Patched instruction bytes and registers are restored; loaded library remains |
 | `remote_memfd_dlopen`, disk | Existing child | Ptrace call stub, pathname storage, and dedicated stack | Remote `dlopen` call and ELF constructor | x86_64, glibc | Parent-child ptrace attach permitted; compatible libc | Patch, path, stack, and registers restored; file-backed library remains loaded |
 | `remote_memfd_dlopen`, inherited memfd | Controlled child inheriting a populated memfd | Same ptrace call stub with `/proc/self/fd/<fd>` | Remote `dlopen` call and ELF constructor | x86_64, glibc | Same ptrace access plus parent-side `memfd_create` | Patch, path, stack, and registers restored; loaded mapping and inherited descriptor remain |
-| `remote_memfd_dlopen`, target-created memfd | Existing controlled child | Remote `memfd_create`, procfs descriptor staging, remote `dlopen`, and remote `close` | Remote loader call and ELF constructor | x86_64, glibc | Ptrace, target-side `memfd_create`, and `/proc/<pid>/fd` access | Patch, path, stack, and registers restored; descriptor closed; loaded mapping remains |
+| `remote_memfd_dlopen`, target plus procfs | Existing controlled child | Remote `memfd_create`, `/proc/<pid>/fd` staging, remote `dlopen`, and remote `close` | Remote loader call and ELF constructor | x86_64, glibc | Ptrace, target-side `memfd_create`, and procfs descriptor access | Patch, path, stack, and registers restored; descriptor closed; loaded mapping remains |
+| `remote_memfd_dlopen`, target plus pidfd | Existing controlled child | Remote `memfd_create`, `pidfd_getfd` staging, remote `dlopen`, and remote `close` | Remote loader call and ELF constructor | x86_64, glibc | Ptrace, target-side `memfd_create`, `pidfd_open`, and `pidfd_getfd` | Positioned writes preserve the shared offset; descriptor closes; restored state and loaded mapping are asserted |
 | `ld_preload` | Controlled launch | ELF dynamic loader | Constructor and symbol resolution | Generally architecture-neutral | Control of the new process environment | Not applicable |
 | `ld_audit` | Controlled launch | GNU runtime-linker audit API | Audit callbacks observe object loading and symbol binding | Common GNU/Linux ABIs | Control of the new process environment | Not applicable; original binding is preserved |
 | `memfd_dlopen` | Current process | `memfd_create`, `/proc/self/fd`, and `dlopen` | Constructor and exported function | Generally architecture-neutral | Ability to create a memfd and load an ELF object | Handle is closed normally; mapping is removed by `dlclose` |
@@ -37,6 +40,8 @@ injection,” which makes examples difficult to compare.
 
 - Ptrace-based modification maps directly to
   [T1055.008, Ptrace System Calls](https://attack.mitre.org/techniques/T1055/008/).
+  The remote anonymous-mapping lab remains in this category because ptrace
+  stages its syscall stub and payload and redirects RIP.
 - The `vdso_hijack` lab isolates reversible code modification inside `[vdso]`.
   It maps to the VDSO surface in
   [T1055.014](https://attack.mitre.org/techniques/T1055/014/) but does not
@@ -67,10 +72,11 @@ injection,” which makes examples difficult to compare.
 ## Access is shared across several interfaces
 
 The labels “without ptrace” or “ptrace-less” can be misleading. Opening
-`/proc/<pid>/mem` and calling `process_vm_writev` are both governed by kernel
-ptrace access-mode checks even when the injector never invokes the `ptrace`
-system call. Credentials, dumpability, capabilities, Yama, and other Linux
-Security Modules can therefore affect all three approaches.
+`/proc/<pid>/mem`, calling `process_vm_writev`, and duplicating a target file
+descriptor with `pidfd_getfd` are governed by kernel ptrace access-mode checks
+even when the injector never invokes the `ptrace` system call. Credentials,
+dumpability, capabilities, Yama, and other Linux Security Modules can therefore
+affect all of these approaches.
 
 ## Coverage gaps
 
@@ -79,3 +85,4 @@ The most useful next combinations are:
 1. Clone races and signal/syscall interruption in a changing thread group.
 2. AArch64 register and instruction-cache handling.
 3. PIE and stripped-ELF variants for the current control-flow surfaces.
+4. Seccomp user-notification mediation in an explicitly cooperative target.

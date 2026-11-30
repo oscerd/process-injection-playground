@@ -18,6 +18,10 @@ Start here before comparing write primitives:
    relationship-based restrictions beyond ordinary credential checks.
 5. [The `/proc` filesystem](https://www.kernel.org/doc/html/latest/filesystems/proc.html)
    for process visibility and `/proc/<pid>/mem` access.
+6. [`pidfd_open(2)`](https://man7.org/linux/man-pages/man2/pidfd_open.2.html) and
+   [`pidfd_getfd(2)`](https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html)
+   for stable process references and descriptor duplication under a ptrace
+   access-mode check.
 
 Then run `process_vm_writev` with the marker and non-dumpable victims. The
 contrast makes the common access model visible without introducing executable
@@ -33,6 +37,7 @@ then compare these repository cases:
 | `ptrace_seize` | Yes | No | No |
 | `ptrace_traceme` | Opt-in child tracing | No | RIP selects existing code |
 | `ptrace_restore` | Yes | Temporary code and data | Trap, restore, detach, and resume |
+| `remote_mmap_exec` | Yes | Syscall slot plus anonymous RW page | RW-to-RX transition, marker stub, trap, unmap, and resume |
 | `thread_hijack` | Every TID | One shared patch slot and marker | One selected worker traps; group later resumes |
 | `vdso_hijack` | Yes | One VDSO function | Victim calls modified then restored VDSO code |
 | entry-point-stomping victim | Exec-time child tracing | Initial code bytes | Resume after the exec stop |
@@ -52,7 +57,19 @@ The ptrace manual explicitly defines a tracee as one thread. Use
 `thread_hijack` to connect that rule to `/proc/<pid>/task`, stop-the-world
 coordination, selected-thread register state, and group-wide detach behavior.
 
-## 3. Learn ELF and the runtime linker
+## 3. Compare staging surfaces and permissions
+
+Read [`mmap(2)`](https://man7.org/linux/man-pages/man2/mmap.2.html) and
+[`mprotect(2)`](https://man7.org/linux/man-pages/man2/mprotect.2.html), then run
+both `remote_mmap_exec` victims. Record the RW mapping, staged bytes, successful
+or denied RX transition, execution result, and eventual `munmap`.
+
+Next use the [staging-surface guide](staging-surfaces.md) to compare that
+anonymous mapping with disk-backed and memfd-backed loader paths. Pay attention
+to whether content is written through target memory, a procfs descriptor, or a
+pidfd duplicate, and whether the final artifact is removed or retained.
+
+## 4. Learn ELF and the runtime linker
 
 Use these in order:
 
@@ -77,7 +94,7 @@ resolution, merely observe it, explicitly ask the loader to add an object, or
 change a callback consumed at exit. For the remote comparison, also record
 which temporary state is restored and which library mapping remains.
 
-## 4. Compare implementation research
+## 5. Compare implementation research
 
 - Ori David, [The Definitive Guide to Linux Process Injection](https://www.akamai.com/blog/security-research/the-definitive-guide-to-linux-process-injection),
   pairs a broad technique survey with public reference implementations.
@@ -107,7 +124,7 @@ Treat implementation articles as environment-specific starting points. Check
 their architecture, kernel, libc, compiler, and security-control assumptions
 before reproducing a result.
 
-## 5. Study detection and mitigations
+## 6. Study detection and mitigations
 
 1. Use the relevant [MITRE ATT&CK T1055](https://attack.mitre.org/techniques/T1055/)
    sub-technique page for vocabulary, procedures, and data sources.
