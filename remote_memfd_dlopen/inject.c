@@ -27,6 +27,7 @@ enum load_mode {
     LOAD_FROM_DISK,
     LOAD_FROM_MEMFD,
     LOAD_FROM_TARGET_MEMFD,
+    LOAD_FROM_TARGET_PIDFD,
 };
 
 static void terminate_child(pid_t child) {
@@ -38,10 +39,11 @@ static void terminate_child(pid_t child) {
     }
 }
 
-static int write_all(int fd, const void *buffer, size_t length) {
+static int pwrite_all(int fd, const void *buffer, size_t length,
+                      off_t offset) {
     const unsigned char *cursor = buffer;
     while (length > 0) {
-        ssize_t written = write(fd, cursor, length);
+        ssize_t written = pwrite(fd, cursor, length, offset);
         if (written < 0 && errno == EINTR) {
             continue;
         }
@@ -50,6 +52,7 @@ static int write_all(int fd, const void *buffer, size_t length) {
         }
         cursor += (size_t)written;
         length -= (size_t)written;
+        offset += written;
     }
     return 0;
 }
@@ -97,6 +100,7 @@ static int copy_path_to_fd(const char *source_path, int destination_fd) {
     }
 
     unsigned char buffer[16U * 1024U];
+    off_t destination_offset = 0;
     for (;;) {
         ssize_t bytes_read = read(source_fd, buffer, sizeof(buffer));
         if (bytes_read == 0) {
@@ -110,15 +114,43 @@ static int copy_path_to_fd(const char *source_path, int destination_fd) {
             close(source_fd);
             return -1;
         }
-        if (write_all(destination_fd, buffer, (size_t)bytes_read) != 0) {
+        if (pwrite_all(destination_fd, buffer, (size_t)bytes_read,
+                       destination_offset) != 0) {
             perror("write staged file");
             close(source_fd);
             return -1;
         }
+        destination_offset += bytes_read;
     }
 
     close(source_fd);
     return 0;
+}
+
+static int duplicate_target_fd(pid_t child, int target_fd) {
+#if defined(SYS_pidfd_open) && defined(SYS_pidfd_getfd)
+    int process_fd = (int)syscall(SYS_pidfd_open, child, 0);
+    if (process_fd < 0) {
+        return -1;
+    }
+
+    int duplicate_fd =
+        (int)syscall(SYS_pidfd_getfd, process_fd, target_fd, 0);
+    int duplicate_error = errno;
+    close(process_fd);
+    errno = duplicate_error;
+    return duplicate_fd;
+#else
+    (void)child;
+    (void)target_fd;
+    errno = ENOSYS;
+    return -1;
+#endif
+}
+
+static int mode_uses_target_memfd(enum load_mode mode) {
+    return mode == LOAD_FROM_TARGET_MEMFD ||
+           mode == LOAD_FROM_TARGET_PIDFD;
 }
 
 static int copy_to_memfd(const char *source_path) {
@@ -509,7 +541,7 @@ static int run_remote_load(enum load_mode mode, const char *library,
         target_length = snprintf(target_path, sizeof(target_path), "%s",
                                  disk_path);
     }
-    if (mode != LOAD_FROM_TARGET_MEMFD &&
+    if (!mode_uses_target_memfd(mode) &&
         (target_length < 0 ||
          (size_t)target_length >= sizeof(target_path))) {
         fprintf(stderr, "[-] Target library path is too long\n");
@@ -520,7 +552,11 @@ static int run_remote_load(enum load_mode mode, const char *library,
                                  ? "on-disk"
                                  : mode == LOAD_FROM_MEMFD
                                        ? "inherited memfd-backed"
-                                       : "target-created memfd-backed";
+                                       : mode == LOAD_FROM_TARGET_MEMFD
+                                             ? "target-created procfs-staged "
+                                               "memfd-backed"
+                                             : "target-created pidfd-staged "
+                                               "memfd-backed";
     printf("[*] Attaching to controlled child PID %d for %s loading\n", child,
            mode_label);
     errno = 0;
@@ -572,7 +608,7 @@ static int run_remote_load(enum load_mode mode, const char *library,
     int target_memory_fd = -1;
     unsigned char stub[REMOTE_DEMO_PATCH_SIZE];
     struct user_regs_struct result_registers;
-    if (mode == LOAD_FROM_TARGET_MEMFD) {
+    if (mode_uses_target_memfd(mode)) {
         static const char memfd_name[] = "remote-dlopen-demo";
         if (write_remote(child, ready.path_address, memfd_name,
                          sizeof(memfd_name)) != 0) {
@@ -611,22 +647,44 @@ static int run_remote_load(enum load_mode mode, const char *library,
         }
         target_memory_fd = (int)create_result;
 
-        char staging_path[64];
-        int staging_length = snprintf(staging_path, sizeof(staging_path),
-                                      "/proc/%d/fd/%d", child,
-                                      target_memory_fd);
-        if (staging_length < 0 ||
-            (size_t)staging_length >= sizeof(staging_path)) {
-            fprintf(stderr, "[-] Target memfd staging path is too long\n");
+        int staging_fd = -1;
+        if (mode == LOAD_FROM_TARGET_MEMFD) {
+            char staging_path[64];
+            int staging_length = snprintf(staging_path, sizeof(staging_path),
+                                          "/proc/%d/fd/%d", child,
+                                          target_memory_fd);
+            if (staging_length < 0 ||
+                (size_t)staging_length >= sizeof(staging_path)) {
+                fprintf(stderr, "[-] Target memfd staging path is too long\n");
+                free(saved_stack);
+                return fail_after_spawn(child, marker_fd, memory_fd);
+            }
+            staging_fd = open(staging_path, O_WRONLY | O_CLOEXEC);
+        } else {
+            staging_fd = duplicate_target_fd(child, target_memory_fd);
+        }
+        if (staging_fd < 0) {
+            int staging_error = errno;
+            fprintf(stderr, "%s target memfd staging: %s\n",
+                    mode == LOAD_FROM_TARGET_MEMFD ? "procfs" : "pidfd_getfd",
+                    strerror(staging_error));
+            free(saved_stack);
+            fail_after_spawn(child, marker_fd, memory_fd);
+            return staging_error == ENOSYS || staging_error == EPERM ||
+                           staging_error == EACCES
+                       ? 77
+                       : EXIT_FAILURE;
+        }
+        if (copy_path_to_fd(disk_path, staging_fd) != 0) {
+            close(staging_fd);
             free(saved_stack);
             return fail_after_spawn(child, marker_fd, memory_fd);
         }
-        int staging_fd = open(staging_path, O_WRONLY | O_CLOEXEC);
-        if (staging_fd < 0 || copy_path_to_fd(disk_path, staging_fd) != 0) {
-            perror("stage target memfd");
-            if (staging_fd >= 0) {
-                close(staging_fd);
-            }
+        if (mode == LOAD_FROM_TARGET_PIDFD &&
+            lseek(staging_fd, 0, SEEK_CUR) != 0) {
+            fprintf(stderr,
+                    "[-] Positioned staging changed the shared file offset\n");
+            close(staging_fd);
             free(saved_stack);
             return fail_after_spawn(child, marker_fd, memory_fd);
         }
@@ -640,8 +698,9 @@ static int run_remote_load(enum load_mode mode, const char *library,
             free(saved_stack);
             return fail_after_spawn(child, marker_fd, memory_fd);
         }
-        printf("[+] Created fd %d inside the target and staged the library\n",
-               target_memory_fd);
+        printf("[+] Created fd %d inside the target and staged it through %s\n",
+               target_memory_fd,
+               mode == LOAD_FROM_TARGET_MEMFD ? "procfs" : "pidfd_getfd");
     }
 
     size_t path_length = (size_t)target_length + 1U;
@@ -676,7 +735,7 @@ static int run_remote_load(enum load_mode mode, const char *library,
         return fail_after_spawn(child, marker_fd, memory_fd);
     }
 
-    if (mode == LOAD_FROM_TARGET_MEMFD) {
+    if (mode_uses_target_memfd(mode)) {
         memset(stub, 0x90, sizeof(stub));
         size_t close_length = build_close_stub(stub, target_memory_fd);
         if (close_length > sizeof(stub) ||
@@ -730,7 +789,9 @@ static int run_remote_load(enum load_mode mode, const char *library,
            mode == LOAD_FROM_DISK
                ? "On-disk"
                : mode == LOAD_FROM_MEMFD ? "Inherited memfd-backed"
-                                         : "Target-created memfd-backed");
+                 : mode == LOAD_FROM_TARGET_MEMFD
+                     ? "Target-created procfs-staged memfd-backed"
+                     : "Target-created pidfd-staged memfd-backed");
     return EXIT_SUCCESS;
 }
 
@@ -740,7 +801,7 @@ int main(int argc, char **argv) {
         strcmp(argv[3], "--library") != 0 ||
         strcmp(argv[5], "--spawn") != 0) {
         fprintf(stderr,
-                "Usage: %s --mode disk|memfd|target-memfd "
+                "Usage: %s --mode disk|memfd|target-memfd|target-pidfd "
                 "--library <library.so> "
                 "--spawn <victim>\n",
                 argv[0]);
@@ -754,8 +815,11 @@ int main(int argc, char **argv) {
         mode = LOAD_FROM_MEMFD;
     } else if (strcmp(argv[2], "target-memfd") == 0) {
         mode = LOAD_FROM_TARGET_MEMFD;
+    } else if (strcmp(argv[2], "target-pidfd") == 0) {
+        mode = LOAD_FROM_TARGET_PIDFD;
     } else {
-        fprintf(stderr, "Mode must be disk, memfd, or target-memfd\n");
+        fprintf(stderr,
+                "Mode must be disk, memfd, target-memfd, or target-pidfd\n");
         return EXIT_FAILURE;
     }
     return run_remote_load(mode, argv[4], argv[6]);

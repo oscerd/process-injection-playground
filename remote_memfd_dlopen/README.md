@@ -1,18 +1,20 @@
 # Remote `memfd` and `dlopen` Comparison
 
-This controlled x86_64 lab compares three remote `dlopen` calls against the same
+This controlled x86_64 lab compares four remote `dlopen` calls against the same
 purpose-built child:
 
 - an ordinary absolute path to an on-disk shared object;
 - `/proc/self/fd/<fd>` for a shared object held in an inherited `memfd`;
 - `/proc/self/fd/<fd>` after a reversible remote `memfd_create` syscall creates
-  the descriptor inside the target.
+  the descriptor inside the target and procfs is used to populate it;
+- the same target-created descriptor populated through `pidfd_getfd` instead of
+  opening `/proc/<pid>/fd/<fd>`.
 
 Inherited mode creates and populates the `memfd` before spawning the child.
-Target-created mode executes a minimal syscall stub in the stopped child,
-populates the new object through `/proc/<pid>/fd/<fd>`, calls `dlopen`, and
-closes the descriptor in the child. Both paths start from the same benign
-shared object on disk; neither is a reflective ELF loader.
+The two target-created modes execute a minimal syscall stub in the stopped
+child, populate the new object through either procfs or a pidfd duplicate, call
+`dlopen`, and close the descriptor in the child. Every mode starts from the
+same benign shared object on disk; none is a reflective ELF loader.
 
 ## What the lab proves
 
@@ -29,10 +31,12 @@ For every mode, the injector:
 8. detaches and confirms that the victim still responds to a signal and exits
    normally.
 
-Target-created mode also regains control after `memfd_create`, validates its
-return value, stages the object through the target's procfs descriptor link,
-and executes a remote `close` after `dlopen` has retained the mapping. The full
-pathname scratch region is restored, including the temporary memfd name.
+The target-created modes also regain control after `memfd_create`, validate its
+return value, stage the object through the selected descriptor-access method,
+and execute a remote `close` after `dlopen` has retained the mapping. The pidfd
+case uses positioned writes because `pidfd_getfd` duplicates the same open file
+description and therefore shares its file offset. The full pathname scratch
+region is restored, including the temporary memfd name.
 
 The benign shared-object constructor writes one byte to a test pipe. It does
 not start a shell, open a network connection, or target an external process.
@@ -53,34 +57,39 @@ Run the modes individually:
   --spawn ./victim-process/sample
 ./inject --mode target-memfd --library ./demo_lib.so \
   --spawn ./victim-process/sample
+./inject --mode target-pidfd --library ./demo_lib.so \
+  --spawn ./victim-process/sample
 ```
 
-A ptrace or `memfd_create` policy denial returns status 77 so the repository
-test can report a skip without changing host security settings.
+A ptrace, `memfd_create`, `pidfd_open`, or `pidfd_getfd` policy denial returns
+status 77 so the repository test can report a skip without changing host
+security settings.
 
 ## Comparison
 
-| Property | Disk mode | Inherited memfd | Target-created memfd |
-| --- | --- | --- | --- |
-| Path passed to target `dlopen` | Absolute filesystem path | `/proc/self/fd/<fd>` | `/proc/self/fd/<fd>` |
-| Descriptor origin | Not applicable | Parent, before `exec` | Remote syscall in stopped target |
-| Object staging | Existing named file | Parent writes before launch | Parent writes through `/proc/<pid>/fd/<fd>` |
-| Expected mapping text | Shared-object pathname | `memfd:remote-dlopen-demo (deleted)` | `memfd:remote-dlopen-demo (deleted)` |
-| Extra remote call | None | None | `memfd_create` before and `close` after `dlopen` |
-| State restored | Patch, pathname, stack, registers | Patch, pathname, stack, registers | Patch, pathname, stack, registers |
-| State intentionally retained | Loaded object | Loaded object and inherited descriptor | Loaded object; descriptor is closed |
+| Property | Disk | Inherited memfd | Target plus procfs | Target plus pidfd |
+| --- | --- | --- | --- | --- |
+| Path passed to `dlopen` | Absolute path | `/proc/self/fd/<fd>` | `/proc/self/fd/<fd>` | `/proc/self/fd/<fd>` |
+| Descriptor origin | None | Parent, before `exec` | Remote syscall | Remote syscall |
+| Object staging | Named file | Parent writes before launch | Open `/proc/<pid>/fd/<fd>` | `pidfd_open` plus `pidfd_getfd` |
+| Mapping text | Shared-object path | `memfd:remote-dlopen-demo (deleted)` | `memfd:remote-dlopen-demo (deleted)` | `memfd:remote-dlopen-demo (deleted)` |
+| Extra remote calls | None | None | `memfd_create`, then `close` | `memfd_create`, then `close` |
+| Restored state | Patch, path, stack, registers | Patch, path, stack, registers | Patch, path, stack, registers | Patch, path, stack, registers |
+| Retained state | Loaded object | Object and inherited descriptor | Loaded object only | Loaded object only |
 
-The source shared object begins on disk in all automated cases. The two memfd
-modes copy those bytes into an anonymous file at different lifecycle points.
+The source shared object begins on disk in all automated cases. The three memfd
+modes copy those bytes into an anonymous file at different lifecycle points or
+through different descriptor-access interfaces.
 
 ## Detection notes
 
 Correlate the ptrace attach, memory and register writes, `INT3` stop, and detach
 with the new shared-object mapping. The memfd modes additionally expose a memfd
 creation and a mapping whose pathname contains `memfd:` and `(deleted)`.
-Target-created mode places `memfd_create` and `close` inside the tracee and
-opens `/proc/<pid>/fd/<fd>` from the injector, producing a different
-source-target sequence from inherited mode.
+Both target-created modes place `memfd_create` and `close` inside the tracee.
+One opens `/proc/<pid>/fd/<fd>` from the injector; the other calls
+`pidfd_open` and `pidfd_getfd`. This produces distinct source-target sequences
+despite an identical final mapping.
 Debugger, hot-patching, observability, and test tooling can produce similar
 ptrace and loader activity, so ancestry and target identity remain important.
 
@@ -89,14 +98,17 @@ ptrace and loader activity, so ancestry and target identity remain important.
 - x86_64 System V calling convention;
 - injector and victim use a compatible glibc layout;
 - a single-threaded, repository-owned victim;
-- procfs access to the controlled child's descriptor for target-created mode;
+- procfs or pidfd access to the controlled child's descriptor, depending on
+  target-created mode;
 - seccomp or LSM policy may independently deny ptrace, `memfd_create`, or
-  procfs staging;
+  descriptor staging;
 - the loaded object remains mapped after temporary injection state is restored.
 
 ## References
 
 - [`memfd_create(2)`](https://man7.org/linux/man-pages/man2/memfd_create.2.html)
+- [`pidfd_open(2)`](https://man7.org/linux/man-pages/man2/pidfd_open.2.html)
+- [`pidfd_getfd(2)`](https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html)
 - [`dlopen(3)`](https://man7.org/linux/man-pages/man3/dlopen.3.html)
 - [`ptrace(2)`](https://man7.org/linux/man-pages/man2/ptrace.2.html)
 - [dlinject restoration-oriented loader](https://github.com/DavidBuchanan314/dlinject)
