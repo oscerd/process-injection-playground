@@ -14,5 +14,6 @@
 /process_vm_writev/victim-process/stack_return
 /fini_array_hijack/victim-process/no_relro
 /fini_array_hijack/victim-process/full_relro
+/remote_mmap_exec/victim-process/seccomp_denied
 /proc_mem/victim-process/read_only
 /proc_mem/victim-process/non_dumpable
