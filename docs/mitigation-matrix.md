@@ -56,6 +56,11 @@ RW to RX. The seccomp case rejects `mprotect(PROT_EXEC)` with `EACCES`, after
 which the injector verifies RW permissions, removes the page, and restores the
 child.
 
+The signal-handler pair demonstrates syscall-specific filtering without
+blocking ptrace itself. One victim permits a remote `rt_sigaction`, while the
+other returns `EACCES`; the injector then proves that ordinary signal delivery
+still selects the original callback.
+
 The `.fini_array` pair extends the Full RELRO experiment beyond a GOT jump slot.
 The same `process_vm_writev` primitive succeeds against the no-RELRO entry and
 returns `EFAULT` against the Full RELRO entry, while normal process termination

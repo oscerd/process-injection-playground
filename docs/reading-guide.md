@@ -38,6 +38,7 @@ then compare these repository cases:
 | `ptrace_traceme` | Opt-in child tracing | No | RIP selects existing code |
 | `ptrace_restore` | Yes | Temporary code and data | Trap, restore, detach, and resume |
 | `remote_mmap_exec` | Yes | Syscall slot plus anonymous RW page | RW-to-RX transition, marker stub, trap, unmap, and resume |
+| `signal_handler_hijack` | Yes | Temporary syscall slot and action scratch | Kernel signal action selects existing code on `SIGUSR2` |
 | `thread_hijack` | Every TID | One shared patch slot and marker | One selected worker traps; group later resumes |
 | `vdso_hijack` | Yes | One VDSO function | Victim calls modified then restored VDSO code |
 | entry-point-stomping victim | Exec-time child tracing | Initial code bytes | Resume after the exec stop |
@@ -56,6 +57,9 @@ execution from being treated as equivalent events.
 The ptrace manual explicitly defines a tracee as one thread. Use
 `thread_hijack` to connect that rule to `/proc/<pid>/task`, stop-the-world
 coordination, selected-thread register state, and group-wide detach behavior.
+Then read [`sigaction(2)`](https://man7.org/linux/man-pages/man2/rt_sigaction.2.html)
+and use `signal_handler_hijack` to compare a kernel-managed execution trigger
+with the userspace pointers in the GOT, stack, and `.fini_array` examples.
 
 ## 3. Compare staging surfaces and permissions
 

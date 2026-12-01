@@ -64,6 +64,12 @@ injection because no separate process must be modified.
 Copying bytes into another process's address space. This may target ordinary
 data, a control-flow value, or executable instructions.
 
+## Signal disposition
+
+The kernel-managed action associated with a signal, such as default handling,
+ignoring it, or invoking a userspace handler. Changing a disposition can alter
+future control flow without changing a pointer in an ordinary userspace VMA.
+
 ## Staging
 
 Placing data or code where a later execution mechanism can consume it. Staging

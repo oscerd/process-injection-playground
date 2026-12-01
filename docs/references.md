@@ -21,6 +21,8 @@ mechanism and its defensive implications.
 - [`mprotect(2)`](https://man7.org/linux/man-pages/man2/mprotect.2.html)
 - [`pidfd_open(2)`](https://man7.org/linux/man-pages/man2/pidfd_open.2.html)
 - [`pidfd_getfd(2)`](https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html)
+- [`sigaction(2)` and `rt_sigaction`](https://man7.org/linux/man-pages/man2/rt_sigaction.2.html)
+- [`signal(7)`](https://man7.org/linux/man-pages/man7/signal.7.html)
 - [Linux seccomp filter documentation](https://docs.kernel.org/userspace-api/seccomp_filter.html)
 - [`dlopen(3)`](https://man7.org/linux/man-pages/man3/dlopen.3.html)
 - [`rtld-audit(7)`](https://man7.org/linux/man-pages/man7/rtld-audit.7.html)

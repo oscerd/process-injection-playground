@@ -24,6 +24,7 @@ fragile injection variants.
 - [x] Add a save/trap/restore test proving that the target remains alive.
 - [x] Add a non-dumpable victim with an asserted denied-access result.
 - [x] Add a seccomp-denied executable permission transition.
+- [x] Add a seccomp-denied signal-action modification.
 - [ ] Add denied-access modes for namespaces and LSM policy.
 - [x] Add a deterministic multi-threaded victim and whole-group recovery.
 - [ ] Add clone races and asynchronous signal interruption during tracing.
@@ -50,6 +51,7 @@ fragile injection variants.
 - [x] Add a target-created `memfd` mode with reversible remote syscalls.
 - [x] Compare procfs and `pidfd_getfd` staging of a target-created memfd.
 - [x] Add reversible anonymous `mmap`, RW-to-RX, execution, and `munmap`.
+- [x] Add reversible kernel signal-action redirection and restoration.
 - [x] Add a reversible VDSO function-replacement lab mapped to T1055.014.
 - [ ] Add a GDB-based example as a legitimate-tool comparison.
 - [ ] Add seccomp user-notification as an experimental controlled-launch lab.

@@ -238,6 +238,22 @@ staging point, but the target's seccomp filter returns `EACCES` for
 `mprotect(PROT_EXEC)`. System-wide telemetry should correlate the injector's
 ptrace activity with target-side `mmap`, `mprotect`, `SIGTRAP`, and `munmap`.
 
+Compare a kernel-managed signal trigger:
+
+```bash
+strace -e trace=ptrace,wait4,kill \
+  ./signal_handler_hijack/injector --spawn \
+  ./signal_handler_hijack/victim-process/sample
+./signal_handler_hijack/injector --spawn \
+  ./signal_handler_hijack/victim-process/seccomp_denied
+```
+
+The injector-side trace shows two attach, modification, detach, and signal
+cycles for the successful case. A system-wide observer also sees target-side
+`rt_sigaction`: first selecting the existing redirected callback, then
+restoring the original action. The negative victim returns `EACCES` before the
+action changes, after which `SIGUSR2` reaches the original callback.
+
 ## Audit example
 
 The following host-wide audit rule requires administrative access. Review it
@@ -270,6 +286,7 @@ than ad hoc commands.
 | saved return-address redirection | Remote write lands on a writable stack and a later `ret` reaches an unusual executable address | Debuggers, checkpoint/restore tools, specialized instrumentation |
 | `.fini_array` redirection | Remote write lands in a termination-function array and changed execution occurs during orderly exit | Test harnesses, instrumentation, unusual hot-patching systems |
 | Anonymous RW-to-RX staging | Cross-process write into a new RW page, executable permission transition, first execution, trap, and removal | JIT runtimes, debuggers, hot patchers, language runtimes |
+| Signal-action redirection | Ptrace-arranged `rt_sigaction`, detach, signal delivery to a changed handler, reattach, and restoration | Debuggers, checkpoint/restore tools, language runtimes, application signal management |
 | `memfd` plus `dlopen` | Writes to a memfd followed by `/proc/self/fd` access and an executable memory-backed ELF mapping | JIT runtimes, sandboxing, package systems, temporary executable artifacts |
 | Pidfd descriptor staging | `pidfd_open` and `pidfd_getfd` obtain a target descriptor before content is written and loaded | Checkpoint tools, service managers, diagnostics, container tooling |
 | remote `dlopen` | ptrace activity followed by a new file-backed or memfd-backed shared-object mapping | Debuggers, live instrumentation, observability agents |
@@ -292,6 +309,9 @@ than ad hoc commands.
   file, descriptor, module-load, ptrace, and memory-map telemetry.
 - Compare the successful and seccomp-denied anonymous mapping cases. Record the
   RW allocation, attempted permission change, errno, marker state, and removal.
+- Compare the successful and seccomp-denied signal-action cases. Record the
+  handler address, preserved restorer and mask, delivered signal, and restored
+  action.
 
 Do not automatically weaken Yama, SELinux, AppArmor, or container isolation in
 test scripts. A blocked lab is useful evidence, not a setup failure.

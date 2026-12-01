@@ -95,6 +95,9 @@ changes without recovery.
 - `remote_mmap_exec` creates anonymous RW memory, stages a benign marker,
   transitions the page to RX, executes it, removes the mapping, and restores
   the child. Run its seccomp victim to assert denial of `PROT_EXEC`.
+- `signal_handler_hijack` changes the kernel-managed `SIGUSR2` action to an
+  existing callback, triggers it through normal signal delivery, then restores
+  and exercises the original action. Its paired victim denies `rt_sigaction`.
 - `dlopen_inject` writes a temporary call stub, invokes `dlopen`, and restores
   the overwritten instruction bytes and registers.
 
@@ -105,6 +108,9 @@ For each example, identify:
 3. Which event transfers execution.
 4. Which state is restored.
 5. Which artifacts remain after the example finishes.
+
+For `signal_handler_hijack`, distinguish the temporary userspace syscall stub
+from the signal disposition retained by the kernel between attachments.
 
 ## Stage 5: Memory-backed loading
 
