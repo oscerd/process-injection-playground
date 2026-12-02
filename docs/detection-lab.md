@@ -254,6 +254,27 @@ cycles for the successful case. A system-wide observer also sees target-side
 restoring the original action. The negative victim returns `EACCES` before the
 action changes, after which `SIGUSR2` reaches the original callback.
 
+Observe cooperative seccomp notification mediation:
+
+```bash
+strace -f -e trace=seccomp,sendmsg,recvmsg,ioctl,memfd_create,openat,close \
+  ./seccomp_notify_fd/supervisor --mode inject \
+  --library ./seccomp_notify_fd/demo_lib.so \
+  --spawn ./seccomp_notify_fd/victim-process/sample
+strace -f -e trace=seccomp,sendmsg,recvmsg,ioctl,memfd_create,openat,close \
+  ./seccomp_notify_fd/supervisor --mode deny \
+  --library ./seccomp_notify_fd/demo_lib.so \
+  --spawn ./seccomp_notify_fd/victim-process/sample
+```
+
+Unlike the ptrace labs, `strace -f` does not compete with a tracer owned by the
+example. Correlate listener creation, its `SCM_RIGHTS` transfer, notification
+receipt, ID validation, and either `SECCOMP_IOCTL_NOTIF_ADDFD` or a response
+carrying `EACCES`. In inject mode, follow the returned target descriptor into
+`/proc/self/fd/<fd>`, loader activity, and a `memfd:seccomp-notify-demo
+(deleted)` mapping. Some `strace` versions display the seccomp ioctls only as
+decoded or numeric `ioctl` requests.
+
 ## Audit example
 
 The following host-wide audit rule requires administrative access. Review it
@@ -289,6 +310,7 @@ than ad hoc commands.
 | Signal-action redirection | Ptrace-arranged `rt_sigaction`, detach, signal delivery to a changed handler, reattach, and restoration | Debuggers, checkpoint/restore tools, language runtimes, application signal management |
 | `memfd` plus `dlopen` | Writes to a memfd followed by `/proc/self/fd` access and an executable memory-backed ELF mapping | JIT runtimes, sandboxing, package systems, temporary executable artifacts |
 | Pidfd descriptor staging | `pidfd_open` and `pidfd_getfd` obtain a target descriptor before content is written and loaded | Checkpoint tools, service managers, diagnostics, container tooling |
+| Seccomp notification add-fd | Listener transfer, filtered syscall, notification validation, add-fd response, and target use of the returned descriptor | Container runtimes, sandbox brokers, compatibility layers, privileged helper processes |
 | remote `dlopen` | ptrace activity followed by a new file-backed or memfd-backed shared-object mapping | Debuggers, live instrumentation, observability agents |
 | `LD_PRELOAD` | Loader variable plus an unusual early library mapping | Profilers, sanitizers, compatibility shims, test harnesses |
 | `LD_AUDIT` | Loader audit variable, audit namespace mappings, and early audit callbacks | Linker diagnostics, tracing, profiling, and test tools |
@@ -312,6 +334,9 @@ than ad hoc commands.
 - Compare the successful and seccomp-denied signal-action cases. Record the
   handler address, preserved restorer and mask, delivered signal, and restored
   action.
+- Compare the seccomp notification inject and deny modes. Record the supervisor
+  identity, listener transfer, request ID, response type, returned descriptor
+  or errno, and whether loader activity follows.
 
 Do not automatically weaken Yama, SELinux, AppArmor, or container isolation in
 test scripts. A blocked lab is useful evidence, not a setup failure.

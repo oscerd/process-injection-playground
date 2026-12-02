@@ -50,6 +50,7 @@ then compare these repository cases:
 | raw ptrace lab | Yes | Instruction bytes | Changes RIP |
 | `dlopen_inject` | Yes | Temporary call stub and path | Calls the target loader |
 | `remote_memfd_dlopen` | Yes | Temporary syscall/call stub, path, and stack | Creates or reuses backing storage, then calls the loader |
+| `seccomp_notify_fd` | Cooperative listener relationship | Supervisor installs a populated descriptor, not target memory | Target accepts the syscall result and calls the loader |
 
 This vocabulary prevents a syscall alert, a memory write, and completed code
 execution from being treated as equivalent events.
@@ -73,6 +74,12 @@ anonymous mapping with disk-backed and memfd-backed loader paths. Pay attention
 to whether content is written through target memory, a procfs descriptor, or a
 pidfd duplicate, and whether the final artifact is removed or retained.
 
+Read [`seccomp_unotify(2)`](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html)
+and the [kernel seccomp documentation](https://docs.kernel.org/userspace-api/seccomp_filter.html),
+then run both `seccomp_notify_fd` modes. Separate filter installation, listener
+transfer, notification validation, descriptor installation, and the target's
+later loader call. The lab never uses `SECCOMP_USER_NOTIF_FLAG_CONTINUE`.
+
 ## 4. Learn ELF and the runtime linker
 
 Use these in order:
@@ -92,8 +99,9 @@ Use these in order:
 6. [GNU `ld` options](https://sourceware.org/binutils/docs/ld/Options.html) for
    `-z relro`, `-z now`, and `-z norelro` in the paired ELF control-flow labs.
 
-Run `ld_preload`, `ld_audit`, `memfd_dlopen`, `remote_memfd_dlopen`, and
-`fini_array_hijack` after reading this section. Record which examples change
+Run `ld_preload`, `ld_audit`, `memfd_dlopen`, `remote_memfd_dlopen`,
+`seccomp_notify_fd`, and `fini_array_hijack` after reading this section. Record
+which examples change
 resolution, merely observe it, explicitly ask the loader to add an object, or
 change a callback consumed at exit. For the remote comparison, also record
 which temporary state is restored and which library mapping remains.
@@ -115,6 +123,10 @@ which temporary state is restored and which library mapping remains.
 - David Buchanan, [dlinject](https://github.com/DavidBuchanan314/dlinject),
   demonstrates a restoration-oriented `/proc/<pid>/mem`, stack-pivot, and
   shared-object loading chain without invoking the ptrace syscall.
+- Kyle Avery, [Linux Process Injection via Seccomp Notify](https://www.outflank.nl/blog/2025/12/09/seccomp-notify-injection/),
+  explores user-notification response and descriptor manipulation. The
+  repository adaptation narrows this to an opt-in child and a validated benign
+  `memfd_create` request.
 
 The [literature and PoC coverage map](literature-map.md) records which ideas are
 already represented, which were deliberately narrowed, and which remain future

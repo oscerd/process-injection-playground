@@ -34,6 +34,8 @@ injection,” which makes examples difficult to compare.
 | `remote_memfd_dlopen`, inherited memfd | Controlled child inheriting a populated memfd | Same ptrace call stub with `/proc/self/fd/<fd>` | Remote `dlopen` call and ELF constructor | x86_64, glibc | Same ptrace access plus parent-side `memfd_create` | Patch, path, stack, and registers restored; loaded mapping and inherited descriptor remain |
 | `remote_memfd_dlopen`, target plus procfs | Existing controlled child | Remote `memfd_create`, `/proc/<pid>/fd` staging, remote `dlopen`, and remote `close` | Remote loader call and ELF constructor | x86_64, glibc | Ptrace, target-side `memfd_create`, and procfs descriptor access | Patch, path, stack, and registers restored; descriptor closed; loaded mapping remains |
 | `remote_memfd_dlopen`, target plus pidfd | Existing controlled child | Remote `memfd_create`, `pidfd_getfd` staging, remote `dlopen`, and remote `close` | Remote loader call and ELF constructor | x86_64, glibc | Ptrace, target-side `memfd_create`, `pidfd_open`, and `pidfd_getfd` | Positioned writes preserve the shared offset; descriptor closes; restored state and loaded mapping are asserted |
+| `seccomp_notify_fd`, injected response | Cooperative controlled child | Target installs a user-notification filter; supervisor atomically installs its populated memfd with `SECCOMP_IOCTL_NOTIF_ADDFD` | Target treats the supervised syscall result as a descriptor and calls `dlopen` | x86_64, Linux 5.14 or later for atomic add-fd and send | Target opts into filtering and transfers the listener with `SCM_RIGHTS` | Constructor marker, exported result, child exit, and descriptor close are asserted |
+| `seccomp_notify_fd`, denial | Cooperative controlled child | Supervisor returns `EACCES` for the same filtered `memfd_create` request | None | x86_64 with seccomp user notification | Same opt-in listener relationship | Exact errno and clean child exit are asserted; no object is loaded |
 | `ld_preload` | Controlled launch | ELF dynamic loader | Constructor and symbol resolution | Generally architecture-neutral | Control of the new process environment | Not applicable |
 | `ld_audit` | Controlled launch | GNU runtime-linker audit API | Audit callbacks observe object loading and symbol binding | Common GNU/Linux ABIs | Control of the new process environment | Not applicable; original binding is preserved |
 | `memfd_dlopen` | Current process | `memfd_create`, `/proc/self/fd`, and `dlopen` | Constructor and exported function | Generally architecture-neutral | Ability to create a memfd and load an ELF object | Handle is closed normally; mapping is removed by `dlclose` |
@@ -67,6 +69,10 @@ injection,” which makes examples difficult to compare.
 - In-process loading from an anonymous file is closer to
   [T1620, Reflective Code Loading](https://attack.mitre.org/techniques/T1620/)
   than T1055 because no separate process is modified.
+- The seccomp user-notification lab mediates a syscall for an explicitly
+  cooperating child and supplies a descriptor that the child chooses to load.
+  It is related to descriptor-injection and memory-backed-loading research, but
+  it is not evidence that an arbitrary live process was injected.
 - [T1055.001](https://attack.mitre.org/techniques/T1055/001/) describes Windows
   DLL injection and should not be used merely because a Linux lab loads a shared
   object.
@@ -87,4 +93,3 @@ The most useful next combinations are:
 1. Clone races and signal/syscall interruption in a changing thread group.
 2. AArch64 register and instruction-cache handling.
 3. PIE and stripped-ELF variants for the current control-flow surfaces.
-4. Seccomp user-notification mediation in an explicitly cooperative target.

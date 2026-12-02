@@ -14,6 +14,7 @@ staged material are separate properties with different observables and controls.
 | Inherited memfd object | Anonymous file created before target launch | Parent writes before `exec` | Loader maps ELF segments | Remote `dlopen` | Mapping and inherited descriptor remain |
 | Target memfd through procfs | Anonymous file created by a remote syscall | Injector opens `/proc/<pid>/fd/<fd>` | Loader maps ELF segments | Remote `dlopen` | Target descriptor is closed; mapping remains |
 | Target memfd through pidfd | Anonymous file created by a remote syscall | `pidfd_open` and `pidfd_getfd`, followed by positioned writes | Loader maps ELF segments | Remote `dlopen` | Target descriptor is closed; mapping remains |
+| Supervisor memfd through seccomp notification | Anonymous file created and populated by the supervisor | `SECCOMP_IOCTL_NOTIF_ADDFD` installs the descriptor during an opt-in syscall request | Loader maps ELF segments | Target accepts the returned descriptor and calls `dlopen` | Target closes the descriptor and `dlclose` removes the mapping |
 | Anonymous page | Private anonymous `mmap` | Ptrace writes while the page is RW | RW, then RX through `mprotect` | RIP redirect to a benign stub | `munmap` removes the page and state is restored |
 
 The local `memfd_dlopen` lab covers memory-backed loading without a second
@@ -56,6 +57,20 @@ that staging does not advance that shared offset.
 Neither pidfd syscall writes target memory or transfers execution by itself.
 They provide descriptor access used by the larger remote loader chain.
 
+## Seccomp notification descriptor mediation
+
+The `seccomp_notify_fd` target opts into a filter that delegates only
+`memfd_create` to a parent-held listener. The parent does not populate target
+memory or duplicate an existing target descriptor. It creates and fills its
+own memfd, validates the pending notification, and asks the kernel to install
+that open file description in the target while sending the synthetic syscall
+result atomically.
+
+This is a distinct lifecycle and trust relationship from procfs, pidfd, or
+ptrace staging. Possession of the listener authorizes mediation only for the
+filter and target that created it. The target later decides to interpret the
+returned integer as a descriptor and load it.
+
 ## Questions for every new staging lab
 
 1. Who creates the storage and at what lifecycle point?
@@ -73,4 +88,5 @@ They provide descriptor access used by the larger remote loader chain.
 - [`memfd_create(2)`](https://man7.org/linux/man-pages/man2/memfd_create.2.html)
 - [`pidfd_open(2)`](https://man7.org/linux/man-pages/man2/pidfd_open.2.html)
 - [`pidfd_getfd(2)`](https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html)
+- [`seccomp_unotify(2)`](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html)
 - [Linux seccomp filter documentation](https://docs.kernel.org/userspace-api/seccomp_filter.html)

@@ -61,6 +61,14 @@ blocking ptrace itself. One victim permits a remote `rt_sigaction`, while the
 other returns `EACCES`; the injector then proves that ordinary signal delivery
 still selects the original callback.
 
+The seccomp notification lab shows that `SECCOMP_RET_USER_NOTIF` delegates a
+decision rather than denying the syscall by itself. The security boundary must
+include who can receive or inherit the listener, which syscalls and arguments
+the filter exposes, how notification IDs are validated, and which descriptors
+the supervisor may install. The paired denial mode proves that the same broker
+can return an exact policy error without adding a descriptor. The lab never
+uses the inherently race-prone `SECCOMP_USER_NOTIF_FLAG_CONTINUE` path.
+
 The `.fini_array` pair extends the Full RELRO experiment beyond a GOT jump slot.
 The same `process_vm_writev` primitive succeeds against the no-RELRO entry and
 returns `EFAULT` against the Full RELRO entry, while normal process termination

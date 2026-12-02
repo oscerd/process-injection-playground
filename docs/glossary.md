@@ -70,6 +70,13 @@ The kernel-managed action associated with a signal, such as default handling,
 ignoring it, or invoking a userspace handler. Changing a disposition can alter
 future control flow without changing a pointer in an ordinary userspace VMA.
 
+## Seccomp user notification
+
+A seccomp filter action that pauses a selected syscall and reports it through a
+listener file descriptor. A supervisor can return a value or error and, for
+appropriate requests, install a file descriptor in the target. It is delegated
+syscall mediation, not automatically a sandbox or arbitrary-process access.
+
 ## Staging
 
 Placing data or code where a later execution mechanism can consume it. Staging

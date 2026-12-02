@@ -24,6 +24,8 @@ mechanism and its defensive implications.
 - [`sigaction(2)` and `rt_sigaction`](https://man7.org/linux/man-pages/man2/rt_sigaction.2.html)
 - [`signal(7)`](https://man7.org/linux/man-pages/man7/signal.7.html)
 - [Linux seccomp filter documentation](https://docs.kernel.org/userspace-api/seccomp_filter.html)
+- [`seccomp_unotify(2)`](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html)
+- [Linux kernel seccomp self-tests](https://github.com/torvalds/linux/blob/master/tools/testing/selftests/seccomp/seccomp_bpf.c)
 - [`dlopen(3)`](https://man7.org/linux/man-pages/man3/dlopen.3.html)
 - [`rtld-audit(7)`](https://man7.org/linux/man-pages/man7/rtld-audit.7.html)
 - [`ld.so(8)`](https://man7.org/linux/man-pages/man8/ld.so.8.html)

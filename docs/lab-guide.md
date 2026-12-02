@@ -125,6 +125,12 @@ descriptors: inherited mode populates one before launch; the target-created
 modes use either `/proc/<pid>/fd/<fd>` or `pidfd_getfd` before executing a
 remote `close`.
 
+Finish with `seccomp_notify_fd`. Unlike the ptrace-driven examples, its child
+deliberately installs a `SECCOMP_RET_USER_NOTIF` filter and transfers the
+listener to its parent. Compare `inject`, where the supervisor atomically adds
+a populated memfd to the child, with `deny`, where it returns `EACCES`. Record
+that the target itself consumes the returned descriptor and invokes `dlopen`.
+
 Use the [staging-surface guide](staging-surfaces.md) to compare backing objects,
 permission transitions, triggers, and retained artifacts across the mmap and
 loader cases.
@@ -158,6 +164,9 @@ example succeed.
   named and `memfd:` mappings, plus inherited versus closed descriptors.
 - Compare procfs and pidfd staging while recording `openat`, `pidfd_open`, and
   `pidfd_getfd`; verify that the final memfd mapping is otherwise equivalent.
+- Compare the seccomp notification lab's injected and denied responses. Record
+  the listener transfer, notification ID, installed descriptor number, target
+  loader access, and exact denial errno.
 - Record the anonymous mapping before staging, after RW-to-RX transition, and
   after `munmap`; repeat with the seccomp denial victim.
 - Inspect both `.fini_array` victims with `readelf -lW` and relate the
