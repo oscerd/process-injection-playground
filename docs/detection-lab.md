@@ -86,6 +86,22 @@ an `INT3` stop, restoration writes, verification reads, and detach. Restoration
 reduces the lasting in-memory artifact, but it does not erase the earlier
 ptrace sequence from syscall, audit, or endpoint telemetry.
 
+Compare restoration in a file-backed executable cave:
+
+```bash
+strace -e trace=ptrace,wait4,kill \
+  ./code_cave_exec/injector --spawn \
+  ./code_cave_exec/victim-process/sample
+./code_cave_exec/injector --expect-denied \
+  ./code_cave_exec/victim-process/non_dumpable
+```
+
+The successful path adds a destination-specific observation: the modified
+range is inside the main executable's established RX mapping and temporarily
+differs from the corresponding bytes in `/proc/<pid>/exe`. It creates no new
+mapping and makes no permission transition. The second command should stop at
+the attach attempt because the victim is non-dumpable.
+
 Now compare a complete thread group:
 
 ```bash
@@ -298,6 +314,7 @@ than ad hoc commands.
 | --- | --- | --- |
 | ptrace | Attach followed by memory/register modification requests | GDB, debuggers, profilers, crash handlers |
 | restored ptrace execution | Writes and continuation followed by `SIGTRAP`, reverse writes, verification reads, and detach | Debuggers, hot patchers, live instrumentation |
+| executable code-cave reuse | Ptrace writes into an established file-backed RX mapping, live-versus-backing byte divergence, RIP redirect, trap, and restoration | Debuggers, hot patchers, live instrumentation |
 | thread-group hijack | One tracer seizes every TID but modifies registers for one selected worker | Multi-thread debuggers, profilers, checkpoint tools |
 | VDSO replacement | Ptrace write lands in `[vdso]` and is followed by execution at the modified function | Specialized debuggers and instrumentation |
 | `/proc/<pid>/mem` | One process opens and writes another PID's `mem` file | Debuggers, diagnostics, specialized checkpoint tools |
@@ -329,6 +346,9 @@ than ad hoc commands.
   exit trigger as well as the successful write versus asserted `EFAULT`.
 - Compare all four `remote_memfd_dlopen` modes and record the differences in
   file, descriptor, module-load, ptrace, and memory-map telemetry.
+- Compare the reversible code-cave case with anonymous RW-to-RX staging. Record
+  whether a mapping or permission event exists, where the bytes differ from
+  backing storage, and which state is restored.
 - Compare the successful and seccomp-denied anonymous mapping cases. Record the
   RW allocation, attempted permission change, errno, marker state, and removal.
 - Compare the successful and seccomp-denied signal-action cases. Record the

@@ -75,7 +75,9 @@ pair demonstrates that:
 
 Run `ptrace_restore` next. It adds a temporary code stub and register redirect,
 regains control through `INT3`, restores code, data, and registers, and proves
-that the child resumes. Follow it with `thread_hijack`, which enumerates and
+that the child resumes. Follow it with `code_cave_exec`, which applies the same
+recovery discipline to a file-backed RX range and reconciles the restored
+bytes with the backing ELF. Then run `thread_hijack`, which enumerates and
 stops a complete thread group but changes only one selected worker. Then compare
 both with the legacy `ptrace` example, which adds memory writes and register
 changes without recovery.
@@ -95,6 +97,9 @@ changes without recovery.
 - `remote_mmap_exec` creates anonymous RW memory, stages a benign marker,
   transitions the page to RX, executes it, removes the mapping, and restores
   the child. Run its seccomp victim to assert denial of `PROT_EXEC`.
+- `code_cave_exec` instead reuses an existing executable range, observes its
+  temporary divergence from the backing ELF, and asserts a non-dumpable denial.
+  Compare this with allocation and permission-transition telemetry.
 - `signal_handler_hijack` changes the kernel-managed `SIGUSR2` action to an
   existing callback, triggers it through normal signal delivery, then restores
   and exercises the original action. Its paired victim denies `rt_sigaction`.
@@ -160,6 +165,8 @@ example succeed.
 - Add `PR_SET_DUMPABLE=0` to another victim and compare the error path.
 - Compare PIE and non-PIE target addresses.
 - Inspect Partial and Full RELRO binaries with `readelf`.
+- Capture the code-cave range before staging, at the `INT3` stop, and after
+  restoration, then compare each snapshot with the executable on disk.
 - Capture `/proc/<pid>/maps` for all `remote_memfd_dlopen` modes and compare
   named and `memfd:` mappings, plus inherited versus closed descriptors.
 - Compare procfs and pidfd staging while recording `openat`, `pidfd_open`, and

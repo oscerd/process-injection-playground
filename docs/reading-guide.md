@@ -37,6 +37,7 @@ then compare these repository cases:
 | `ptrace_seize` | Yes | No | No |
 | `ptrace_traceme` | Opt-in child tracing | No | RIP selects existing code |
 | `ptrace_restore` | Yes | Temporary code and data | Trap, restore, detach, and resume |
+| `code_cave_exec` | Yes | Existing file-backed RX padding | Marker stub, trap, backing-file reconciliation, and resume |
 | `remote_mmap_exec` | Yes | Syscall slot plus anonymous RW page | RW-to-RX transition, marker stub, trap, unmap, and resume |
 | `signal_handler_hijack` | Yes | Temporary syscall slot and action scratch | Kernel signal action selects existing code on `SIGUSR2` |
 | `thread_hijack` | Every TID | One shared patch slot and marker | One selected worker traps; group later resumes |
@@ -68,6 +69,10 @@ Read [`mmap(2)`](https://man7.org/linux/man-pages/man2/mmap.2.html) and
 [`mprotect(2)`](https://man7.org/linux/man-pages/man2/mprotect.2.html), then run
 both `remote_mmap_exec` victims. Record the RW mapping, staged bytes, successful
 or denied RX transition, execution result, and eventual `munmap`.
+
+Run `code_cave_exec` beside that pair. It begins with executable space rather
+than allocating RW memory, so record the ptrace write and live-versus-backing
+byte difference instead of looking for `mmap` or `mprotect`.
 
 Next use the [staging-surface guide](staging-surfaces.md) to compare that
 anonymous mapping with disk-backed and memfd-backed loader paths. Pay attention

@@ -12,6 +12,13 @@ A process start where the experiment controls arguments, environment variables,
 file descriptors, or loader configuration. `LD_PRELOAD` and `LD_AUDIT` are
 controlled-launch mechanisms.
 
+## Code cave
+
+An unused or deliberately reserved byte range inside an executable mapping.
+Reusing it avoids allocating a new executable mapping, but cross-process
+writes, changed control flow, and divergence from the backing file remain
+observable. This repository uses only an explicit range in a controlled child.
+
 ## Execution trigger
 
 The event that transfers control to a selected address. Examples include a

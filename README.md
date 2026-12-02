@@ -23,6 +23,7 @@ process state and are intentionally architecture-specific.
 | [`ptrace_seize`](ptrace_seize/) | Running child | `PTRACE_SEIZE` and `PTRACE_INTERRUPT` | None | Related to [T1055.008](https://attack.mitre.org/techniques/T1055/008/) | Process control without injection |
 | [`ptrace_traceme`](ptrace_traceme/) | Opt-in child | `PTRACE_SETREGS` or `PTRACE_POKEUSER` | RIP redirected to existing code | [T1055.008](https://attack.mitre.org/techniques/T1055/008/) | x86_64, no code staging |
 | [`ptrace_restore`](ptrace_restore/) | Running child | Temporary code, data, and register changes | `INT3` trap and resume | [T1055.008](https://attack.mitre.org/techniques/T1055/008/) | Asserts complete state restoration |
+| [`code_cave_exec`](code_cave_exec/) | Running child | Ptrace writes into linked executable padding | RIP enters the temporary cave stub | [T1055.008](https://attack.mitre.org/techniques/T1055/008/) | Reconciles the RX mapping with its backing ELF and asserts non-dumpable denial |
 | [`thread_hijack`](thread_hijack/) | Multi-threaded child | Stop all TIDs, modify one worker | Selected worker traps through `INT3` | [T1055.008](https://attack.mitre.org/techniques/T1055/008/) | Per-thread control and group recovery |
 | [`vdso_hijack`](vdso_hijack/) | Running child | Temporary `[vdso]` code replacement | Direct VDSO function call | [T1055.014](https://attack.mitre.org/techniques/T1055/014/) | Narrow reversible VDSO surface lab |
 | [`process_hollowing`](process_hollowing/) | Exec-stopped child | `PTRACE_POKETEXT` at initial RIP | Replaced entry point | Related to T1055.008 | x86_64 entry-point stomping analogue |
@@ -64,8 +65,9 @@ make test
 
 The tests cover ptrace seize and detach, opt-in register writes, state
 restoration, multi-thread coordination, reversible VDSO modification,
-exec-time entry-point stomping, procfs read-only memory behavior, loader
-auditing, benign data and control-flow writes, a saved return-address redirect,
+temporary file-backed executable-padding reuse, exec-time entry-point
+stomping, procfs read-only memory behavior, loader auditing, benign data and
+control-flow writes, a saved return-address redirect,
 Partial versus Full RELRO for GOT and `.fini_array` entries, asserted
 non-dumpable denials, reversible anonymous RW-to-RX staging, a seccomp
 executable-transition denial, reversible signal-handler selection, a denied

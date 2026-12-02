@@ -13,6 +13,7 @@
 /process_vm_writev/victim-process/got_partial
 /process_vm_writev/victim-process/got_full
 /process_vm_writev/victim-process/stack_return
+/code_cave_exec/victim-process/non_dumpable
 /fini_array_hijack/victim-process/no_relro
 /fini_array_hijack/victim-process/full_relro
 /remote_mmap_exec/victim-process/seccomp_denied

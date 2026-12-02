@@ -56,6 +56,13 @@ RW to RX. The seccomp case rejects `mprotect(PROT_EXEC)` with `EACCES`, after
 which the injector verifies RW permissions, removes the page, and restores the
 child.
 
+The code-cave pair shows the limit of policies focused only on new executable
+mappings or RW-to-RX transitions. Ptrace can modify an established RX mapping
+after its ordinary access check succeeds. Dumpability blocks the paired victim
+before the write, while backing-file comparison and ptrace telemetry expose the
+successful case. The injector restores the live bytes, so a later snapshot
+alone is insufficient.
+
 The signal-handler pair demonstrates syscall-specific filtering without
 blocking ptrace itself. One victim permits a remote `rt_sigaction`, while the
 other returns `EACCES`; the injector then proves that ordinary signal delivery

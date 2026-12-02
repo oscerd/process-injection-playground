@@ -9,6 +9,7 @@ staged material are separate properties with different observables and controls.
 | Surface | Backing | How content arrives | Permission lifecycle | Execution trigger | Cleanup or retained state |
 | --- | --- | --- | --- | --- | --- |
 | Existing executable bytes | Main executable, VDSO, or dedicated code slot | Ptrace or procfs overwrite | Already executable | Register redirect or direct function call | Depends on lab; restoration-oriented cases replace original bytes |
+| Published executable cave | NOP-filled range in the main executable's RX mapping | Ptrace temporarily replaces bytes that initially match the backing ELF | Already executable; no new mapping or permission transition | RIP redirect to a benign stub | Bytes, marker, and registers are restored; mapping again matches the backing ELF |
 | Writable control-flow data | Data, GOT, stack, or `.fini_array` | `process_vm_writev` | Remains non-executable | Indirect call, `ret`, or normal exit | Pointer value is consumed or target exits |
 | File-backed shared object | Named filesystem object | Existing file plus remote `dlopen` | Loader maps ELF segments with final permissions | Constructor and loader return | Mapping remains loaded |
 | Inherited memfd object | Anonymous file created before target launch | Parent writes before `exec` | Loader maps ELF segments | Remote `dlopen` | Mapping and inherited descriptor remain |
@@ -39,6 +40,19 @@ whether a writable-to-executable transition was allowed.
 Useful telemetry includes the source and target identities, destination range,
 old and new permissions, time between write and transition, first execution in
 the range, and eventual removal or persistence of the mapping.
+
+## Existing executable space
+
+The `code_cave_exec` lab contrasts anonymous allocation with reuse of a range
+that is already executable. It validates a purpose-built NOP-filled cave in the
+victim's file-backed RX mapping, temporarily changes it through ptrace, and
+then reconciles the live bytes with `/proc/<pid>/exe`. No `mmap`, `mprotect`, or
+new loader mapping occurs.
+
+Avoid treating the absence of a new executable mapping as the absence of
+staging. Cross-process writes into an established executable VMA and temporary
+differences from its backing file are separate observables. The lab uses a
+published range instead of scanning unrelated binaries for incidental padding.
 
 ## Procfs and pidfd descriptor access
 
