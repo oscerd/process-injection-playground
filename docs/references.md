@@ -27,6 +27,8 @@ mechanism and its defensive implications.
 - [`seccomp_unotify(2)`](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html)
 - [Linux kernel seccomp self-tests](https://github.com/torvalds/linux/blob/master/tools/testing/selftests/seccomp/seccomp_bpf.c)
 - [`dlopen(3)`](https://man7.org/linux/man-pages/man3/dlopen.3.html)
+- [GDB manual: calling program functions](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Calling.html)
+- [GDB manual: process information](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Process-Information.html)
 - [`rtld-audit(7)`](https://man7.org/linux/man-pages/man7/rtld-audit.7.html)
 - [`ld.so(8)`](https://man7.org/linux/man-pages/man8/ld.so.8.html)
 - [GNU C Library: Audit Module Loading](https://sourceware.org/glibc/manual/latest/html_node/Audit-Module-Loading.html)

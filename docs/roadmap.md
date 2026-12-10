@@ -55,7 +55,7 @@ fragile injection variants.
 - [x] Add a reversible VDSO function-replacement lab mapped to T1055.014.
 - [x] Add reversible executable-padding reuse with backing-file reconciliation.
 - [x] Add seccomp user-notification as an experimental controlled-launch lab.
-- [ ] Add a GDB-based example as a legitimate-tool comparison.
+- [x] Add a GDB-based example as a legitimate-tool comparison.
 
 ## Portability
 

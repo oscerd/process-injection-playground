@@ -32,6 +32,8 @@ injection,” which makes examples difficult to compare.
 | `.fini_array`, no RELRO | Existing child | `process_vm_writev` replaces one termination-function pointer | Runtime consumes the entry during normal exit | ELF64, non-PIE example | Cross-process access permitted and entry remains writable | Not needed; existing benign callback runs during shutdown |
 | `.fini_array`, Full RELRO | Existing child | Denied write to the protected termination-function pointer | Normal callback remains selected | ELF64, non-PIE example | Cross-process access permitted; mapping rejects the write | Not needed; `EFAULT`, unchanged entry, and normal callback are asserted |
 | `dlopen_inject` | Existing process | `PTRACE_POKETEXT` | Temporary stub calls `dlopen` | x86_64, glibc | ptrace attach permitted; compatible libc | Patched instruction bytes and registers are restored; loaded library remains |
+| `gdb_dlopen` | Debugger-controlled child | GDB creates an inferior call to a target wrapper; the wrapper uses `dlopen` and `dlsym` | Debugger-managed call frame executes existing target and loader code | x86_64, GDB, dynamic glibc target | GDB launch and ptrace tracing permitted | GDB restores its call frame; victim validates result 42 and unloads the object |
+| `gdb_dlopen`, seccomp denial | Debugger-controlled child | Same inferior call reaches `dlopen`, but the target filter returns `EACCES` for `openat` | No library code executes | x86_64, GDB, seccomp | Target deliberately installs the filter before the breakpoint | GDB and victim assert the failed load and absence of a retained handle |
 | `remote_memfd_dlopen`, disk | Existing child | Ptrace call stub, pathname storage, and dedicated stack | Remote `dlopen` call and ELF constructor | x86_64, glibc | Parent-child ptrace attach permitted; compatible libc | Patch, path, stack, and registers restored; file-backed library remains loaded |
 | `remote_memfd_dlopen`, inherited memfd | Controlled child inheriting a populated memfd | Same ptrace call stub with `/proc/self/fd/<fd>` | Remote `dlopen` call and ELF constructor | x86_64, glibc | Same ptrace access plus parent-side `memfd_create` | Patch, path, stack, and registers restored; loaded mapping and inherited descriptor remain |
 | `remote_memfd_dlopen`, target plus procfs | Existing controlled child | Remote `memfd_create`, `/proc/<pid>/fd` staging, remote `dlopen`, and remote `close` | Remote loader call and ELF constructor | x86_64, glibc | Ptrace, target-side `memfd_create`, and procfs descriptor access | Patch, path, stack, and registers restored; descriptor closed; loaded mapping remains |
@@ -68,6 +70,10 @@ injection,” which makes examples difficult to compare.
 - `LD_AUDIT` belongs to the same dynamic-linker environment family, but this
   repository's audit module only observes loader events and preserves the
   selected symbol address. It is instrumentation rather than hijacking.
+- GDB is a legitimate debugger whose inferior calls compose ptrace control
+  with functions already present in the target. Its presence does not establish
+  malicious intent; ancestry, authorization, called functions, and resulting
+  mappings are required context.
 - In-process loading from an anonymous file is closer to
   [T1620, Reflective Code Loading](https://attack.mitre.org/techniques/T1620/)
   than T1055 because no separate process is modified.

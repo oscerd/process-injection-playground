@@ -238,6 +238,26 @@ remotely executed target-side `memfd_create` or `close`. Those events require a
 non-ptrace system-wide observer. They do show the injector-side procfs or pidfd
 staging calls and its ptrace requests.
 
+Compare direct implementations with a standard debugger:
+
+```bash
+make -C gdb_dlopen run
+make -C gdb_dlopen deny
+```
+
+GDB is already the target's tracer, so do not follow the inferior with another
+`strace -f` instance. Use system-wide audit or eBPF telemetry to correlate the
+GDB parent, trace relationship, named breakpoint, inferior call, target loader
+activity, and resulting mapping. The success case adds the benign library and
+runs its constructor. The denial case reaches the same wrapper, but the
+target's seccomp filter returns `EACCES` for `openat` and no object mapping
+appears.
+
+Treat the debugger name as context, not a verdict. Expected development,
+diagnostic, and incident-response sessions can produce similar process-control
+events. Unexpected ancestry, batch commands, sensitive targets, unusual called
+functions, and newly loaded paths make the correlation more useful.
+
 Observe anonymous staging and its denied transition separately:
 
 ```bash
@@ -329,6 +349,7 @@ than ad hoc commands.
 | Pidfd descriptor staging | `pidfd_open` and `pidfd_getfd` obtain a target descriptor before content is written and loaded | Checkpoint tools, service managers, diagnostics, container tooling |
 | Seccomp notification add-fd | Listener transfer, filtered syscall, notification validation, add-fd response, and target use of the returned descriptor | Container runtimes, sandbox brokers, compatibility layers, privileged helper processes |
 | remote `dlopen` | ptrace activity followed by a new file-backed or memfd-backed shared-object mapping | Debuggers, live instrumentation, observability agents |
+| GDB inferior loader call | GDB controls a child, creates an inferior call frame, invokes a target loader wrapper, and may produce a new object mapping | Interactive debugging, automated test harnesses, diagnostics, live investigation |
 | `LD_PRELOAD` | Loader variable plus an unusual early library mapping | Profilers, sanitizers, compatibility shims, test harnesses |
 | `LD_AUDIT` | Loader audit variable, audit namespace mappings, and early audit callbacks | Linker diagnostics, tracing, profiling, and test tools |
 
@@ -357,6 +378,9 @@ than ad hoc commands.
 - Compare the seccomp notification inject and deny modes. Record the supervisor
   identity, listener transfer, request ID, response type, returned descriptor
   or errno, and whether loader activity follows.
+- Compare direct ptrace loading with the GDB success and denial cases. Record
+  debugger ancestry, batch versus interactive use, called function, library
+  path, target policy result, and mapping outcome.
 
 Do not automatically weaken Yama, SELinux, AppArmor, or container isolation in
 test scripts. A blocked lab is useful evidence, not a setup failure.

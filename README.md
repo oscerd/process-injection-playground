@@ -33,6 +33,7 @@ process state and are intentionally architecture-specific.
 | [`remote_mmap_exec`](remote_mmap_exec/) | Running child | Remote `mmap`, ptrace staging, and `mprotect` | RIP enters anonymous RX memory | [T1055.008](https://attack.mitre.org/techniques/T1055/008/) | Restores state, unmaps memory, and asserts seccomp denial |
 | [`signal_handler_hijack`](signal_handler_hijack/) | Running child | Remote `rt_sigaction` through ptrace | Ordinary `SIGUSR2` delivery | [T1055.008](https://attack.mitre.org/techniques/T1055/008/) | Preserves the kernel action and asserts seccomp denial |
 | [`dlopen_inject`](dlopen_inject/) | Running process | ptrace memory writes | Remote `dlopen` call | T1055 / T1055.008 | x86_64, glibc, restores patched code |
+| [`gdb_dlopen`](gdb_dlopen/) | Debugger-controlled launch | GDB inferior function call | Target wrapper invokes `dlopen` and a benign symbol | Related to T1055.008 | Legitimate-tool comparison with a seccomp-denied loader case |
 | [`remote_memfd_dlopen`](remote_memfd_dlopen/) | Running child | Ptrace call stubs plus disk or `memfd` staging | Remote `dlopen` and constructor | T1055 / T1055.008 | Includes inherited, procfs-staged, and pidfd-staged memfds |
 | [`seccomp_notify_fd`](seccomp_notify_fd/) | Cooperative child | `SECCOMP_RET_USER_NOTIF` and `SECCOMP_IOCTL_NOTIF_ADDFD` | Target accepts the returned descriptor and calls `dlopen` | Related to T1055 / T1620 | Syscall and descriptor mediation, not arbitrary-process memory injection |
 | [`ld_preload`](ld_preload/) | Process launch | Dynamic linker | Constructor and symbol interposition | [T1574.006](https://attack.mitre.org/techniques/T1574/006/) | Launch-time linker hijacking, not live injection |
@@ -72,8 +73,10 @@ Partial versus Full RELRO for GOT and `.fini_array` entries, asserted
 non-dumpable denials, reversible anonymous RW-to-RX staging, a seccomp
 executable-transition denial, reversible signal-handler selection, a denied
 `rt_sigaction`, local and remote memory-backed shared-object loading, and
-cooperative seccomp descriptor mediation with a paired `EACCES` response. They
-normally need neither root nor a change to `kernel.yama.ptrace_scope`.
+cooperative seccomp descriptor mediation with a paired `EACCES` response. An
+optional GDB comparison covers successful and filtered inferior loader calls.
+The tests normally need neither root nor a change to
+`kernel.yama.ptrace_scope`.
 
 Individual labs retain their own `Makefile` and README:
 
@@ -144,8 +147,8 @@ New labs should include:
 - cleanup or state-recovery behavior;
 - accurate ATT&CK mapping and primary references.
 
-The roadmap contains suggested additions including AArch64 support, advanced
-multi-thread races, and a GDB legitimate-tool comparison.
+The roadmap contains suggested additions including AArch64 support and
+advanced multi-thread races.
 
 ## License
 

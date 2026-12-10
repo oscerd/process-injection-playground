@@ -50,6 +50,7 @@ then compare these repository cases:
 | `.fini_array` victim | Yes | One ELF termination pointer | Normal exit executes an existing callback |
 | raw ptrace lab | Yes | Instruction bytes | Changes RIP |
 | `dlopen_inject` | Yes | Temporary call stub and path | Calls the target loader |
+| `gdb_dlopen` | Debugger-controlled launch | GDB-managed inferior call frame | Existing target wrapper calls the loader |
 | `remote_memfd_dlopen` | Yes | Temporary syscall/call stub, path, and stack | Creates or reuses backing storage, then calls the loader |
 | `seccomp_notify_fd` | Cooperative listener relationship | Supervisor installs a populated descriptor, not target memory | Target accepts the syscall result and calls the loader |
 
@@ -105,8 +106,8 @@ Use these in order:
    `-z relro`, `-z now`, and `-z norelro` in the paired ELF control-flow labs.
 
 Run `ld_preload`, `ld_audit`, `memfd_dlopen`, `remote_memfd_dlopen`,
-`seccomp_notify_fd`, and `fini_array_hijack` after reading this section. Record
-which examples change
+`seccomp_notify_fd`, `gdb_dlopen`, and `fini_array_hijack` after reading this
+section. Record which examples change
 resolution, merely observe it, explicitly ask the loader to add an object, or
 change a callback consumed at exit. For the remote comparison, also record
 which temporary state is restored and which library mapping remains.
@@ -132,6 +133,10 @@ which temporary state is restored and which library mapping remains.
   explores user-notification response and descriptor manipulation. The
   repository adaptation narrows this to an opt-in child and a validated benign
   `memfd_create` request.
+- The [GDB inferior-call documentation](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Calling.html)
+  explains how a debugger invokes target functions. Compare that legitimate
+  mechanism with Elastic's GDB process-hooking analytic and retain the target,
+  function, path, and authorization context.
 
 The [literature and PoC coverage map](literature-map.md) records which ideas are
 already represented, which were deliberately narrowed, and which remain future

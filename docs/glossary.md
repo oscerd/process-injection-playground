@@ -37,6 +37,13 @@ Executing selected code in the address space of a separate live process. A
 remote write alone is incomplete unless the desired behavior is data-only or a
 separate execution trigger consumes the changed data.
 
+## Inferior call
+
+A debugger-directed call to a function in the program being debugged, which
+GDB calls the inferior. The debugger temporarily manages target registers,
+stack state, and execution. This is a legitimate debugging feature whose
+security meaning depends on authorization, target, function, and outcome.
+
 ## Memory-backed object
 
 An object stored in an anonymous or temporary memory file, such as a memfd,

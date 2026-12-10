@@ -76,6 +76,13 @@ the supervisor may install. The paired denial mode proves that the same broker
 can return an exact policy error without adding a descriptor. The lab never
 uses the inherently race-prone `SECCOMP_USER_NOTIF_FLAG_CONTINUE` path.
 
+The GDB pair separates debugger authorization from target-side loader policy.
+GDB can create and control the inferior in both cases, but the second target's
+seccomp filter prevents `dlopen` from opening the object. This narrow teaching
+filter is not a general production policy: denying every `openat` after the
+breakpoint can disrupt legitimate runtime file access. Real policy should be
+designed around the application's required syscall and module-loading model.
+
 The `.fini_array` pair extends the Full RELRO experiment beyond a GOT jump slot.
 The same `process_vm_writev` primitive succeeds against the no-RELRO entry and
 returns `EFAULT` against the Full RELRO entry, while normal process termination

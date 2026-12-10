@@ -3,7 +3,7 @@
 This guide separates confirmed field observations from malware sample analysis,
 proofs of concept, and detection research. Public Linux reporting often uses
 "injection" for several mechanisms that have different lifecycles and evidence.
-The summary reflects sources available on 2026-11-23.
+The summary reflects sources available on 2026-12-10.
 
 ## Evidence labels
 
@@ -26,6 +26,7 @@ The summary reflects sources available on 2026-11-23.
 | [FontOnLake](https://www.welivesecurity.com/2021/10/07/fontonlake-previously-unknown-malware-family-targeting-linux/) | Trojanized standard utilities load additional components and collect data; ESET reports signs of targeted use | Named malware analysis with targeted-use indicators | Binary replacement and module loading are used in Linux operations, but should not be mislabeled as live-process injection |
 | [MITRE T1055.008](https://attack.mitre.org/techniques/T1055/008/) | PACEMAKER can use ptrace to attach to a target and read memory | ATT&CK procedure reporting | Ptrace access is reported, but the cited procedure is memory reading, not proof of code injection |
 | [Virus Bulletin shared-object injection research](https://virusbulletin.com/conference/vb2024/abstracts/so-looks-suspicious-leveraging-process-memory-and-kernelusermode-probes-detect-shared-object-injection-scale-linux/) | Covers `DT_NEEDED`, `LD_PRELOAD`, direct loader calls, reflective loading, hollowing, and memory-based detection | Detection research | These are defensible detection categories; prevalence must come from separate incident evidence |
+| [Elastic Linux Process Hooking via GDB rule](https://www.elastic.co/docs/reference/security/prebuilt-rules/rules/linux/credential_access_gdb_process_hooking) | Monitors GDB processes using `-p` or `--pid` and recommends authorization and false-positive review | Detection content | Unexpected debugger attachment merits investigation, but the rule and this repository's controlled-launch GDB lab do not establish malicious use or prevalence |
 
 The strongest public evidence is for dynamic-loader hijacking, shared-object
 rootkits, binary tampering, and memory-backed execution. Public named reporting

@@ -1,6 +1,6 @@
 SUBDIRS := ptrace ptrace_seize ptrace_traceme ptrace_restore code_cave_exec \
 	thread_hijack vdso_hijack process_hollowing ld_preload ld_audit proc_mem \
-	dlopen_inject remote_memfd_dlopen process_vm_writev fini_array_hijack \
+	dlopen_inject gdb_dlopen remote_memfd_dlopen process_vm_writev fini_array_hijack \
 	remote_mmap_exec signal_handler_hijack seccomp_notify_fd memfd_dlopen
 
 .PHONY: all clean test $(SUBDIRS)
@@ -20,6 +20,7 @@ test: all
 	$(MAKE) -C process_hollowing test
 	$(MAKE) -C ld_audit test
 	$(MAKE) -C proc_mem test
+	$(MAKE) -C gdb_dlopen test
 	$(MAKE) -C remote_memfd_dlopen test
 	$(MAKE) -C process_vm_writev test
 	$(MAKE) -C fini_array_hijack test

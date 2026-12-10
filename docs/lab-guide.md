@@ -105,6 +105,9 @@ changes without recovery.
   and exercises the original action. Its paired victim denies `rt_sigaction`.
 - `dlopen_inject` writes a temporary call stub, invokes `dlopen`, and restores
   the overwritten instruction bytes and registers.
+- `gdb_dlopen` asks a standard debugger to create an inferior call into a
+  purpose-built loader wrapper. Compare its successful object mapping with the
+  seccomp target's denied `openat`, and distinguish tool identity from intent.
 
 For each example, identify:
 
@@ -182,3 +185,6 @@ example succeed.
   selected worker, and the stopped sibling workers.
 - Write a detector that distinguishes `PTRACE_SEIZE` observation from later
   memory or register modification.
+- Compare the direct `dlopen_inject` sequence with `gdb_dlopen`. Record
+  ancestry, ptrace requests, call-frame management, module mapping, and the
+  target-side seccomp denial.
